@@ -333,6 +333,30 @@ qty × rate) lifts it to 1.00.
 
 ---
 
+## Getting paid
+
+All revenue is collected by **Stripe**: metered subscriptions report usage through Stripe
+Metered Billing (Billing Meters, `STRIPE_METER_EVENT_NAME`), and prepaid credit top-ups and
+`X-Payment-Proof` payments are ordinary Stripe payments. Money lands in your Stripe balance and
+Stripe pays it out on its payout schedule.
+
+1. Activate your Stripe account (business details and identity verification).
+2. Add your payout destination under **Settings → Payouts** in the Stripe Dashboard
+   (<https://dashboard.stripe.com/settings/payouts>): a bank account in your account's
+   country (some countries also allow a debit card). Payout timing and options are described in
+   Stripe's guide: <https://docs.stripe.com/payouts>.
+3. Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in `.env`, create the Billing Meter, and point
+   a webhook at `https://<your-domain>/billing/stripe/webhook`
+   (events: `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`,
+   `customer.subscription.created/updated/deleted/resumed`).
+
+**PayPal:** Stripe does not pay out to PayPal. If you want the money in PayPal, either withdraw
+Stripe payouts to your bank and move them to PayPal from there, or replace the Stripe gateway
+(`StripeGateway` / `StripeReporter` in `src/billing/metering.py`) with a billing provider that
+supports PayPal.
+
+---
+
 ## Configuration
 
 All settings are environment variables; see [`.env.example`](.env.example). The important ones:
