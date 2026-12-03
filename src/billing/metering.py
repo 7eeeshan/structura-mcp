@@ -1,0 +1,429 @@
+"""Per-page usage metering, prepaid credits, payment proofs and Stripe metered billing.
+
+Billing modes (per API key, field ``plan``):
+
+* ``prepaid`` - pages are deducted atomically (Redis Lua) from ``credits:{key_id}``.
+  Top up via Stripe Checkout (``POST /v1/credits/checkout``) or an ``X-Payment-Proof``.
+* ``metered`` - postpaid. Usage is pushed as Stripe Billing Meter events
+  (``event_name=STRIPE_METER_EVENT_NAME``, ``payload.value=pages``) by ``StripeReporter``.
+
+Agents without an API key can pay per request with ``X-Payment-Proof: pi_...`` (a
+succeeded Stripe PaymentIntent). The proof is verified once with Stripe, converted
+to a page balance at $0.08/page and is single-use per PaymentIntent (replay safe);
+any unspent pages stay attached to that proof for later calls.
+
+Every charge records revenue in the margin circuit-breaker and the per-key monthly
+usage hash. Re-parsing the same document+schema with the same key within 24h is free.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import math
+import secrets
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from redis.asyncio import Redis
+
+from src.billing.guardrails import MICRO, PREFIX, Guardrails, month_key
+from src.config import Settings
+
+logger = logging.getLogger(__name__)
+
+API_KEY_PREFIX = "sk_struct_"
+
+_DEDUCT_LUA = """
+local bal = tonumber(redis.call('GET', KEYS[1]) or '0')
+local need = tonumber(ARGV[1])
+if bal < need then return {0, bal} end
+local left = redis.call('DECRBY', KEYS[1], need)
+return {1, left}
+"""
+
+_CLAIM_PROOF_LUA = """
+if redis.call('SET', KEYS[1], ARGV[1], 'NX') then
+  redis.call('INCRBY', KEYS[2], tonumber(ARGV[2]))
+  return 1
+end
+return 0
+"""
+
+
+def key_id_for(api_key: str) -> str:
+    """Raw keys are never stored; Redis holds sha256 prefixes."""
+    return hashlib.sha256(api_key.encode()).hexdigest()[:24]
+
+
+class BillingError(Exception):
+    status_code = 400
+
+    def __init__(self, code: str, message: str, hint: str = "", **extra: Any) -> None:
+        super().__init__(message)
+        self.code, self.message, self.hint, self.extra = code, message, hint, extra
+
+
+class AuthError(BillingError):
+    status_code = 401
+
+
+class PaymentRequired(BillingError):
+    status_code = 402
+
+
+class Forbidden(BillingError):
+    status_code = 403
+
+
+@dataclass
+class Account:
+    key_id: str
+    plan: str  # prepaid | metered | proof
+    status: str
+    customer: str | None = None
+    stripe_customer_id: str | None = None
+    proof_id: str | None = None
+
+    @property
+    def credit_key(self) -> str:
+        if self.plan == "proof" and self.proof_id:
+            return f"{PREFIX}credits:proof:{self.proof_id}"
+        return f"{PREFIX}credits:{self.key_id}"
+
+
+@dataclass
+class Charge:
+    account: Account
+    pages: int
+    amount_usd: float
+    free: bool
+    balance_after: int | None
+    dedupe_key: str | None
+
+
+ProofVerifier = Callable[[str], Awaitable[dict[str, Any]]]
+
+
+class StripeGateway:
+    """Thin wrapper around the official ``stripe`` SDK (StripeClient, v1 namespace)."""
+
+    def __init__(self, settings: Settings) -> None:
+        import stripe
+
+        self.settings = settings
+        self.client = stripe.StripeClient(settings.stripe_secret_key) if settings.stripe_secret_key else None
+
+    @property
+    def enabled(self) -> bool:
+        return self.client is not None
+
+    async def verify_payment_intent(self, pi_id: str) -> dict[str, Any]:
+        if not self.client:
+            raise BillingError("payments_unavailable", "Payment proofs are not enabled on this server.",
+                               "Use an API key with prepaid credits instead.")
+        pi = await asyncio.to_thread(self.client.v1.payment_intents.retrieve, pi_id)
+        return {"id": pi.id, "status": pi.status, "currency": pi.currency,
+                "amount_received": pi.amount_received, "metadata": dict(pi.metadata or {})}
+
+    async def send_meter_event(self, customer_id: str, pages: int, identifier: str, ts: int) -> None:
+        if not self.client:
+            return
+        await asyncio.to_thread(
+            self.client.v1.billing.meter_events.create,
+            {
+                "event_name": self.settings.stripe_meter_event_name,
+                "payload": {"stripe_customer_id": customer_id, "value": str(pages)},
+                "identifier": identifier,
+                "timestamp": ts,
+            },
+        )
+
+    async def create_credit_checkout(self, key_id: str, pages: int) -> str:
+        if not self.client:
+            raise BillingError("payments_unavailable", "Stripe is not configured on this server.",
+                               "Ask the operator to set STRIPE_SECRET_KEY.")
+        unit_cents = int(round(self.settings.price_per_page_usd * 100))
+        session = await asyncio.to_thread(
+            self.client.v1.checkout.sessions.create,
+            {
+                "mode": "payment",
+                "success_url": self.settings.stripe_credit_success_url,
+                "cancel_url": self.settings.stripe_credit_cancel_url,
+                "line_items": [{
+                    "quantity": pages,
+                    "price_data": {"currency": "usd", "unit_amount": unit_cents,
+                                   "product_data": {"name": "StructuraMCP parsed page credit"}},
+                }],
+                "metadata": {"structura_key_id": key_id, "structura_pages": str(pages)},
+            },
+        )
+        return session.url
+
+    def construct_event(self, payload: bytes, signature: str) -> Any:
+        import stripe
+
+        return stripe.Webhook.construct_event(payload, signature, self.settings.stripe_webhook_secret)
+
+
+class BillingService:
+    def __init__(self, redis: Redis, settings: Settings, guardrails: Guardrails,
+                 gateway: StripeGateway | None = None, proof_verifier: ProofVerifier | None = None) -> None:
+        self.redis = redis
+        self.settings = settings
+        self.guardrails = guardrails
+        self.gateway = gateway or StripeGateway(settings)
+        self.proof_verifier = proof_verifier or self.gateway.verify_payment_intent
+        self._deduct = redis.register_script(_DEDUCT_LUA)
+        self._claim = redis.register_script(_CLAIM_PROOF_LUA)
+
+    # -- keys ------------------------------------------------------------------
+    async def create_api_key(self, customer: str, plan: str = "prepaid", credits: int = 0,
+                             monthly_llm_cap_usd: float | None = None, stripe_customer_id: str | None = None) -> dict[str, Any]:
+        if plan not in {"prepaid", "metered"}:
+            raise BillingError("invalid_plan", f"Unknown plan '{plan}'.", "Use 'prepaid' or 'metered'.")
+        api_key = API_KEY_PREFIX + secrets.token_urlsafe(32)
+        kid = key_id_for(api_key)
+        record = {"customer": customer, "plan": plan, "status": "active", "created_at": datetime.now(UTC).isoformat(),
+                  "monthly_llm_cap_usd": str(monthly_llm_cap_usd if monthly_llm_cap_usd is not None
+                                             else self.settings.default_monthly_llm_cap_usd)}
+        if stripe_customer_id:
+            record["stripe_customer_id"] = stripe_customer_id
+            await self.redis.hset(f"{PREFIX}stripe_customers", stripe_customer_id, kid)
+        await self.redis.hset(f"{PREFIX}key:{kid}", mapping=record)
+        initial = credits + self.settings.free_trial_pages
+        if initial:
+            await self.redis.incrby(f"{PREFIX}credits:{kid}", initial)
+        return {"api_key": api_key, "key_id": kid, "plan": plan, "credits_pages": initial}
+
+    async def account_for_key(self, api_key: str) -> Account | None:
+        kid = key_id_for(api_key)
+        raw = await self.redis.hgetall(f"{PREFIX}key:{kid}")
+        if not raw:
+            return None
+        rec = {(k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v) for k, v in raw.items()}
+        return Account(key_id=kid, plan=rec.get("plan", "prepaid"), status=rec.get("status", "active"),
+                       customer=rec.get("customer"), stripe_customer_id=rec.get("stripe_customer_id"))
+
+    async def set_status(self, key_id: str, status: str) -> None:
+        await self.redis.hset(f"{PREFIX}key:{key_id}", "status", status)
+
+    async def add_credits(self, key_id: str, pages: int) -> int:
+        return int(await self.redis.incrby(f"{PREFIX}credits:{key_id}", pages))
+
+    async def balance(self, account: Account) -> int:
+        raw = await self.redis.get(account.credit_key)
+        return int(raw) if raw else 0
+
+    # -- authentication --------------------------------------------------------------
+    async def resolve_account(self, api_key: str | None, payment_proof: str | None) -> Account:
+        account: Account | None = None
+        if api_key:
+            account = await self.account_for_key(api_key)
+            if account is None:
+                raise AuthError("invalid_api_key", "The API key is not recognised.",
+                                "Send 'Authorization: Bearer sk_struct_...' or 'X-API-Key'; or pay per request "
+                                "with an 'X-Payment-Proof' header.")
+            if account.status != "active":
+                raise Forbidden("account_suspended", f"This API key is {account.status}.",
+                                "Settle the outstanding Stripe invoice or contact support; the key reactivates "
+                                "automatically when payment succeeds.")
+        if payment_proof:
+            await self._apply_proof(payment_proof, account)
+            if account is None:
+                proof_id = payment_proof.strip()
+                account = Account(key_id=f"proof_{proof_id}", plan="proof", status="active", proof_id=proof_id)
+        if account is None:
+            raise PaymentRequired(
+                "payment_required", "No API key or payment proof supplied.",
+                "Retry with 'Authorization: Bearer <api key>' or 'X-Payment-Proof: <Stripe PaymentIntent id>'.",
+                **self.payment_options(pages=None),
+            )
+        return account
+
+    async def _apply_proof(self, proof: str, account: Account | None) -> None:
+        proof_id = proof.strip()
+        if not proof_id.startswith("pi_"):
+            raise BillingError("invalid_payment_proof", "X-Payment-Proof must be a Stripe PaymentIntent id (pi_...).",
+                               "Create and confirm a PaymentIntent in USD, then send its id.")
+        claimed = await self.redis.exists(f"{PREFIX}proof:{proof_id}")
+        if claimed:
+            owner = await self.redis.get(f"{PREFIX}proof:{proof_id}")
+            owner_s = owner.decode() if isinstance(owner, bytes) else owner
+            if account is not None and owner_s not in (account.key_id, "anonymous"):
+                raise Forbidden("payment_proof_reused", "This payment proof was already redeemed by another account.",
+                                "Each PaymentIntent can be redeemed once.")
+            return
+        info = await self.proof_verifier(proof_id)
+        if info.get("status") != "succeeded" or str(info.get("currency", "")).lower() != "usd":
+            raise PaymentRequired("payment_not_settled",
+                                  f"PaymentIntent {proof_id} is '{info.get('status')}' in '{info.get('currency')}'.",
+                                  "Only succeeded USD PaymentIntents are accepted.", **self.payment_options(None))
+        cents = int(info.get("amount_received") or 0)
+        pages = math.floor(cents / (self.settings.price_per_page_usd * 100) + 1e-9)
+        owner = account.key_id if account else "anonymous"
+        target = f"{PREFIX}credits:{account.key_id}" if account else f"{PREFIX}credits:proof:{proof_id}"
+        await self._claim(keys=[f"{PREFIX}proof:{proof_id}", target], args=[owner, pages])
+
+    # -- charging --------------------------------------------------------------------
+    def payment_options(self, pages: int | None, balance: int | None = None) -> dict[str, Any]:
+        price = self.settings.price_per_page_usd
+        base = self.settings.public_base_url.rstrip("/")
+        out: dict[str, Any] = {
+            "price_per_page_usd": price,
+            "payment_options": [
+                {"type": "credits_topup", "method": "POST", "url": f"{base}/v1/credits/checkout",
+                 "body": {"pages": max(pages or 0, 100)}, "description": "Stripe Checkout link that adds page credits to your API key."},
+                {"type": "x_payment_proof", "header": "X-Payment-Proof",
+                 "description": "Send a succeeded USD Stripe PaymentIntent id (pi_...) worth at least amount_due_usd; "
+                                "unused value stays attached to that proof."},
+            ],
+        }
+        if pages is not None:
+            out["pages_required"] = pages
+            out["amount_due_usd"] = round(pages * price, 2)
+        if balance is not None:
+            out["credit_balance_pages"] = balance
+        return out
+
+    def _dedupe_key(self, account: Account, sha: str, schema: str) -> str:
+        return f"{PREFIX}charged:{account.key_id}:{sha}:{schema}"
+
+    async def charge(self, account: Account, pages: int, sha: str, schema: str) -> Charge:
+        """Deduct pages atomically. Call BEFORE extraction; call ``refund`` if extraction fails."""
+        dedupe = self._dedupe_key(account, sha, schema)
+        if await self.redis.exists(dedupe):
+            return Charge(account, pages, 0.0, True, None, None)
+        amount = round(pages * self.settings.price_per_page_usd, 6)
+        balance_after = None
+        if account.plan in {"prepaid", "proof"}:
+            ok, left = await self._deduct(keys=[account.credit_key], args=[pages])
+            if not int(ok):
+                raise PaymentRequired(
+                    "insufficient_credits",
+                    f"This document has {pages} page(s) (${amount:.2f}); your balance is {int(left)} page(s).",
+                    "Top up via payment_options, or retry with an 'X-Payment-Proof' header.",
+                    **self.payment_options(pages, int(left)),
+                )
+            balance_after = int(left)
+        await self.redis.set(dedupe, "1", ex=86400)
+        return Charge(account, pages, amount, False, balance_after, dedupe)
+
+    async def refund(self, charge: Charge) -> None:
+        if charge.free:
+            return
+        if charge.account.plan in {"prepaid", "proof"}:
+            await self.redis.incrby(charge.account.credit_key, charge.pages)
+        if charge.dedupe_key:
+            await self.redis.delete(charge.dedupe_key)
+
+    async def record_usage(self, charge: Charge, llm_cost_usd: float, llm_pages: int, cache_hit: bool) -> None:
+        acct = charge.account
+        key = f"{PREFIX}usage:{acct.key_id}:{month_key()}"
+        pipe = self.redis.pipeline()
+        pipe.hincrby(key, "requests", 1)
+        pipe.hincrby(key, "pages", 0 if charge.free else charge.pages)
+        pipe.hincrby(key, "free_repeats", 1 if charge.free else 0)
+        pipe.hincrby(key, "cache_hits", 1 if cache_hit else 0)
+        pipe.hincrby(key, "llm_pages", llm_pages)
+        pipe.hincrby(key, "llm_cost_micro_usd", int(round(llm_cost_usd * MICRO)))
+        pipe.hincrby(key, "revenue_micro_usd", 0 if charge.free else int(round(charge.amount_usd * MICRO)))
+        pipe.expire(key, 60 * 60 * 24 * 400)
+        if not charge.free:
+            event = {"key_id": acct.key_id, "stripe_customer_id": acct.stripe_customer_id, "plan": acct.plan,
+                     "pages": charge.pages, "amount_usd": charge.amount_usd, "ts": int(time.time()),
+                     "identifier": secrets.token_hex(12)}
+            pipe.rpush(f"{PREFIX}usage_events", json.dumps(event))
+            if acct.plan == "metered" and acct.stripe_customer_id:
+                pipe.rpush(f"{PREFIX}stripe:pending", json.dumps(event))
+        await pipe.execute()
+        if not charge.free:
+            await self.guardrails.record_revenue(charge.amount_usd)
+
+    async def usage(self, account: Account, month: str | None = None) -> dict[str, Any]:
+        raw = await self.redis.hgetall(f"{PREFIX}usage:{account.key_id}:{month or month_key()}")
+        data = {(k.decode() if isinstance(k, bytes) else k): int(v) for k, v in raw.items()}
+        return {
+            "month": month or month_key(),
+            "plan": account.plan,
+            "requests": data.get("requests", 0),
+            "pages_billed": data.get("pages", 0),
+            "amount_usd": round(data.get("revenue_micro_usd", 0) / MICRO, 2),
+            "free_repeats": data.get("free_repeats", 0),
+            "cache_hits": data.get("cache_hits", 0),
+            "llm_pages": data.get("llm_pages", 0),
+            "credit_balance_pages": await self.balance(account) if account.plan != "metered" else None,
+            "price_per_page_usd": self.settings.price_per_page_usd,
+        }
+
+    # -- Stripe webhooks ---------------------------------------------------------------
+    async def handle_stripe_event(self, event: dict[str, Any]) -> str:
+        etype = event.get("type", "")
+        obj = (event.get("data") or {}).get("object") or {}
+        event_id = event.get("id", "")
+        if event_id and not await self.redis.set(f"{PREFIX}stripe_event:{event_id}", "1", nx=True, ex=7 * 86400):
+            return "duplicate"
+        if etype == "checkout.session.completed":
+            meta = obj.get("metadata") or {}
+            kid, pages = meta.get("structura_key_id"), int(meta.get("structura_pages") or 0)
+            if kid and pages and obj.get("payment_status") == "paid":
+                await self.add_credits(kid, pages)
+                return f"credited {pages} pages"
+            return "ignored"
+        customer = obj.get("customer")
+        kid_raw = await self.redis.hget(f"{PREFIX}stripe_customers", customer) if customer else None
+        kid = kid_raw.decode() if isinstance(kid_raw, bytes) else kid_raw
+        if not kid:
+            return "unknown customer"
+        if etype in {"invoice.payment_failed", "customer.subscription.deleted"}:
+            await self.set_status(kid, "suspended")
+            return "suspended"
+        if etype in {"invoice.paid", "customer.subscription.created", "customer.subscription.resumed"}:
+            await self.set_status(kid, "active")
+            return "activated"
+        if etype == "customer.subscription.updated":
+            status = obj.get("status")
+            await self.set_status(kid, "active" if status in {"active", "trialing"} else "suspended")
+            return f"subscription {status}"
+        return "ignored"
+
+
+class StripeReporter:
+    """Flushes queued metered-usage events to Stripe Billing Meters (at-least-once, idempotent identifiers)."""
+
+    def __init__(self, redis: Redis, gateway: StripeGateway, settings: Settings) -> None:
+        self.redis = redis
+        self.gateway = gateway
+        self.settings = settings
+
+    async def flush(self, batch: int = 500) -> int:
+        sent = 0
+        for _ in range(batch):
+            raw = await self.redis.lpop(f"{PREFIX}stripe:pending")
+            if raw is None:
+                break
+            event = json.loads(raw)
+            try:
+                await self.gateway.send_meter_event(event["stripe_customer_id"], int(event["pages"]),
+                                                    event["identifier"], int(event["ts"]))
+                sent += 1
+            except Exception as exc:
+                logger.warning("Stripe meter event failed, re-queued: %s", exc)
+                await self.redis.lpush(f"{PREFIX}stripe:pending", raw)
+                break
+        return sent
+
+    async def run_forever(self) -> None:
+        while True:
+            try:
+                n = await self.flush()
+                if n:
+                    logger.info("reported %s meter events to Stripe", n)
+            except Exception:  # keep the loop alive; Redis hiccups must not kill the app
+                logger.exception("stripe reporter loop error")
+            await asyncio.sleep(self.settings.stripe_flush_interval_s)

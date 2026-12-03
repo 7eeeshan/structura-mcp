@@ -1,0 +1,166 @@
+"""MCP tools: parse_document, validate_boq_schema, list_schemas (+ compare_quotes).
+
+Served over Streamable HTTP at ``/mcp`` (mounted in ``src/main.py``) and over stdio
+(``python -m src.main --transport stdio``). Authentication over HTTP uses the same
+headers as the REST API (``Authorization: Bearer``, ``X-API-Key``, ``X-Payment-Proof``);
+over stdio the ``STRUCTURA_API_KEY`` env var is used.
+
+Tool failures raise ``ToolError`` whose text is the same structured JSON error the REST
+API returns, so an agent can read ``code``/``hint`` and self-correct.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Annotated, Any, Literal
+
+from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from fastmcp.server.dependencies import get_http_headers
+from pydantic import Field, ValidationError
+
+from src.errors import AgentError, from_exception, payload
+from src.schemas import SCHEMAS, resolve_schema, schema_catalog, strip_computed
+from src.schemas.boq import BillOfQuantities
+from src.schemas.quote import SupplierQuote, compare_quotes
+from src.services import get_services, run_parse
+
+INSTRUCTIONS = """\
+StructuraMCP converts messy multi-page PDFs (construction Bills of Quantities, supplier
+quotes, commercial invoices, technical spec sheets) into schema-strict JSON and CSV.
+
+Workflow: call list_schemas once, then parse_document with schema=<name> and either
+pdf_url (public https link to the PDF) or pdf_base64. Check `confidence` and
+`needs_review`; values below ~0.8 deserve a human glance. Use validate_boq_schema to
+check arithmetic (qty x rate = amount) and totals of a BoQ you produced or edited.
+Billing: $0.08 per parsed page; re-parsing the same document+schema within 24h is free.
+Errors are JSON with `code` and `hint` - follow the hint and retry.
+"""
+
+mcp = FastMCP("StructuraMCP", instructions=INSTRUCTIONS, version="1.0.0")
+
+
+def _tool_error(exc: Exception) -> ToolError:
+    services = get_services()
+    return ToolError(json.dumps(payload(from_exception(exc), services.settings.public_base_url)))
+
+
+def _credentials() -> tuple[str | None, str | None]:
+    headers = get_http_headers(include={"authorization"})
+    services = get_services()
+    if not headers:  # stdio transport
+        return services.settings.stdio_api_key or None, None
+    auth = headers.get("authorization", "")
+    api_key = auth[7:].strip() if auth.lower().startswith("bearer ") else None
+    api_key = api_key or headers.get("x-api-key")
+    return api_key, headers.get("x-payment-proof")
+
+
+@mcp.tool(
+    annotations={"title": "Parse PDF to structured JSON/CSV", "readOnlyHint": True, "openWorldHint": True},
+    tags={"extraction", "billing:per-page"},
+)
+async def parse_document(
+    schema: Annotated[str, Field(description="Target schema: boq, invoice, quote or spec_sheet (see list_schemas)")],
+    pdf_url: Annotated[str | None, Field(description="Public http(s) URL that returns the PDF bytes")] = None,
+    pdf_base64: Annotated[str | None, Field(description="The PDF file, base64-encoded (data: URI prefix allowed)")] = None,
+    output_format: Annotated[Literal["json", "csv", "both"], Field(description="json, csv or both")] = "json",
+    allow_llm: Annotated[bool, Field(description="Allow the LLM fallback for low-confidence pages")] = True,
+) -> dict[str, Any]:
+    """Extract line items and header fields from a PDF into the chosen schema.
+
+    Returns document (schema-strict JSON), csv (optional), confidence 0-1 with a
+    breakdown, method (deterministic | hybrid | llm), warnings and billing info.
+    """
+    from src.documents import decode_base64_pdf, fetch_pdf
+
+    services = get_services()
+    try:
+        if bool(pdf_url) == bool(pdf_base64):
+            raise AgentError(
+                "missing_document" if not pdf_url else "ambiguous_document",
+                "Provide exactly one of pdf_url or pdf_base64.",
+                "Pass pdf_url for a public link, otherwise pdf_base64 with the file contents.",
+            )
+        if resolve_schema(schema) is None:
+            from src.errors import schema_suggestion
+
+            raise AgentError("unsupported_schema", f"Unknown schema '{schema}'.",
+                             "Call list_schemas and use one of valid_schemas.", **schema_suggestion(schema))
+        api_key, proof = _credentials()
+        account = await services.billing.resolve_account(api_key, proof)
+        pdf = await fetch_pdf(pdf_url, services.settings) if pdf_url else decode_base64_pdf(pdf_base64 or "", services.settings)
+        return await run_parse(services, pdf, schema, account, output_format, allow_llm)
+    except Exception as exc:
+        raise _tool_error(exc) from exc
+
+
+@mcp.tool(annotations={"title": "Validate a Bill of Quantities", "readOnlyHint": True, "idempotentHint": True})
+async def validate_boq_schema(
+    document: Annotated[dict[str, Any], Field(description="A BoQ JSON object (e.g. parse_document output 'document')")],
+) -> dict[str, Any]:
+    """Validate a BoQ against the strict schema and check qty x rate = amount and totals. Free."""
+    try:
+        model = BillOfQuantities.model_validate(strip_computed(document))
+    except ValidationError as exc:
+        return {
+            "valid": False,
+            "errors": [{"loc": ".".join(map(str, e["loc"])), "msg": e["msg"], "type": e["type"]} for e in exc.errors()],
+            "hint": "Fix the listed fields; numbers must be JSON numbers, every item needs a description, "
+                    "and unknown keys are rejected.",
+        }
+    issues = [
+        {"index": i, "item_code": it.item_code, "qty": float(it.qty), "rate": float(it.rate), "amount": float(it.amount),
+         "expected_amount": round(float(it.qty * it.rate), 2)}
+        for i, it in enumerate(model.items)
+        if it.arithmetic_ok is False and it.qty is not None and it.rate is not None and it.amount is not None
+    ]
+    data = json.loads(model.model_dump_json())
+    return {
+        "valid": True,
+        "items": len(model.items),
+        "arithmetic_issues": issues,
+        "computed_total": data["computed_total"],
+        "stated_total": data["stated_total"],
+        "stated_subtotal": data["stated_subtotal"],
+        "totals_reconcile": model.totals_reconcile,
+        "normalized": data,
+    }
+
+
+@mcp.tool(annotations={"title": "List extraction schemas", "readOnlyHint": True, "idempotentHint": True})
+async def list_schemas(
+    include_json_schema: Annotated[bool, Field(description="Include the full JSON Schema of each output")] = False,
+) -> dict[str, Any]:
+    """List the supported document schemas, their versions, CSV columns and (optionally) JSON Schemas."""
+    services = get_services()
+    catalog = schema_catalog()
+    if not include_json_schema:
+        for entry in catalog:
+            entry.pop("json_schema", None)
+    return {
+        "schemas": catalog,
+        "pricing": {"usd_per_page": services.settings.price_per_page_usd, "repeat_within_24h": "free"},
+        "aliases_accepted": True,
+    }
+
+
+@mcp.tool(annotations={"title": "Compare supplier quotes", "readOnlyHint": True, "idempotentHint": True})
+async def compare_supplier_quotes(
+    quotes: Annotated[list[dict[str, Any]], Field(description="Two or more 'quote' documents from parse_document")],
+) -> dict[str, Any]:
+    """Line up several parsed supplier quotes item-by-item and pick the cheapest offer per line. Free."""
+    try:
+        if len(quotes) < 2:
+            raise AgentError("invalid_request", "Provide at least two quotes.", "Parse each supplier PDF with schema=quote first.")
+        models = [SupplierQuote.model_validate(strip_computed(q)) for q in quotes]
+    except ValidationError as exc:
+        raise _tool_error(AgentError("invalid_request", f"A quote failed validation: {exc.errors()[0]['msg']}",
+                                     "Pass the 'document' objects returned by parse_document(schema='quote').")) from exc
+    except AgentError as exc:
+        raise _tool_error(exc) from exc
+    return json.loads(compare_quotes(models).model_dump_json())
+
+
+TOOL_NAMES = ["parse_document", "validate_boq_schema", "list_schemas", "compare_supplier_quotes"]
+assert set(SCHEMAS) >= {"boq", "invoice", "quote"}

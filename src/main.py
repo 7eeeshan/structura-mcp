@@ -1,0 +1,404 @@
+"""Unified FastAPI + FastMCP Streamable HTTP application.
+
+* REST API under ``/v1`` (OpenAPI at ``/openapi.json``, docs at ``/docs``)
+* MCP Streamable HTTP endpoint at ``/mcp``
+* Machine discovery: ``/llms.txt``, ``/openapi.json``, ``/.well-known/mcp.json``
+
+Run::
+
+    uv run structura-mcp                       # unified REST + MCP over HTTP (uvicorn)
+    uv run structura-mcp --transport stdio      # MCP over stdio (Claude Desktop etc.)
+    uv run structura-mcp --transport streamable-http   # MCP only, mcp.run(transport="streamable-http")
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import json
+import logging
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastmcp.utilities.lifespan import combine_lifespans
+from pydantic import BaseModel, Field
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from src.billing.metering import Account, BillingError
+from src.config import get_settings
+from src.documents import check_size, decode_base64_pdf, fetch_pdf
+from src.errors import AgentError, from_exception, payload
+from src.extractors.deterministic import ExtractionError
+from src.extractors.pipeline import PIPELINE_VERSION
+from src.mcp_tools import TOOL_NAMES, mcp
+from src.schemas import resolve_schema, schema_catalog
+from src.services import Services, get_services, run_parse
+
+logger = logging.getLogger("structura")
+ROOT = Path(__file__).resolve().parent.parent
+PAID_PATHS = ("/v1/parse",)
+
+
+# ---------------------------------------------------------------------------
+# Payment gate middleware
+# ---------------------------------------------------------------------------
+class PaymentGateMiddleware:
+    """Rejects paid calls without credentials before any upload is read.
+
+    Resolves the API key / ``X-Payment-Proof`` into an ``Account`` (401/402/403 with
+    actionable JSON otherwise) and stores it on ``request.state.account``. The exact
+    page deduction happens atomically in Redis once the page count is known.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not scope["path"].startswith(PAID_PATHS) or scope["method"] == "OPTIONS":
+            await self.app(scope, receive, send)
+            return
+        headers = {k.decode().lower(): v.decode() for k, v in scope["headers"]}
+        auth = headers.get("authorization", "")
+        api_key = auth[7:].strip() if auth.lower().startswith("bearer ") else headers.get("x-api-key")
+        services = get_services()
+        try:
+            account = await services.billing.resolve_account(api_key, headers.get("x-payment-proof"))
+        except (BillingError, AgentError) as exc:
+            err = from_exception(exc)
+            extra_headers = {}
+            if err.status == 402:
+                extra_headers = {
+                    "X-Price-Per-Page-USD": str(services.settings.price_per_page_usd),
+                    "WWW-Authenticate": f'Payment realm="structura", currency="usd", '
+                                        f'price_per_page="{services.settings.price_per_page_usd}"',
+                }
+            response = JSONResponse(payload(err, services.settings.public_base_url), status_code=err.status,
+                                    headers=extra_headers)
+            await response(scope, receive, send)
+            return
+        scope.setdefault("state", {})["account"] = account
+        await self.app(scope, receive, send)
+
+
+def current_account(request: Request) -> Account:
+    account = getattr(request.state, "account", None)
+    if account is None:  # defensive: middleware always sets it on paid paths
+        raise AgentError("payment_required", "No account resolved.", "Send an API key.", status=402)
+    return account
+
+
+def services_dep() -> Services:
+    return get_services()
+
+
+# ---------------------------------------------------------------------------
+# Request models
+# ---------------------------------------------------------------------------
+class ParseByReference(BaseModel):
+    schema_name: str = Field(..., alias="schema", description="boq | invoice | quote | spec_sheet")
+    pdf_url: str | None = Field(None, description="Public http(s) URL of the PDF")
+    pdf_base64: str | None = Field(None, description="Base64-encoded PDF bytes")
+    output_format: Literal["json", "csv", "both"] = "json"
+    allow_llm: bool = True
+
+    model_config = {"populate_by_name": True}
+
+
+class CheckoutRequest(BaseModel):
+    pages: int = Field(..., ge=10, le=1_000_000, description="Number of page credits to buy")
+
+
+class CreateKeyRequest(BaseModel):
+    customer: str
+    plan: Literal["prepaid", "metered"] = "prepaid"
+    credits: int = Field(0, ge=0)
+    monthly_llm_cap_usd: float | None = Field(None, ge=0)
+    stripe_customer_id: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# App factory
+# ---------------------------------------------------------------------------
+def create_app(services: Services | None = None) -> FastAPI:
+    if services is not None:
+        from src.services import set_services
+
+        set_services(services)
+    settings = get_services().settings if services else get_settings()
+    logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+    mcp_app = mcp.http_app(path="/mcp")
+
+    @contextlib.asynccontextmanager
+    async def app_lifespan(app: FastAPI) -> AsyncIterator[None]:
+        svc = get_services()
+        task = None
+        if svc.billing.gateway.enabled:
+            task = asyncio.create_task(svc.reporter.run_forever())
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+                with contextlib.suppress(Exception):
+                    await svc.reporter.flush()
+
+    app = FastAPI(
+        title="StructuraMCP",
+        version="1.0.0",
+        summary="PDF Bills of Quantities, quotes, invoices and spec sheets to schema-strict JSON/CSV.",
+        description="Pay-per-page ($0.08) extraction API with a Model Context Protocol endpoint at /mcp. "
+                    "Agents: read /llms.txt first.",
+        lifespan=combine_lifespans(app_lifespan, mcp_app.lifespan),
+    )
+    app.add_middleware(PaymentGateMiddleware)
+
+    # -- error handlers -----------------------------------------------------------
+    @app.exception_handler(AgentError)
+    @app.exception_handler(BillingError)
+    @app.exception_handler(ExtractionError)
+    async def agent_error_handler(request: Request, exc: Exception) -> JSONResponse:
+        err = from_exception(exc)
+        return JSONResponse(payload(err, get_services().settings.public_base_url), status_code=err.status)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        fields = [{"loc": ".".join(map(str, e["loc"])), "msg": e["msg"]} for e in exc.errors()]
+        err = AgentError("invalid_request", "The request body or parameters are malformed.",
+                         "Fix the listed fields; see /openapi.json for the exact request schema.", fields=fields)
+        return JSONResponse(payload(err, get_services().settings.public_base_url), status_code=422)
+
+    # -- discovery ------------------------------------------------------------------
+    @app.get("/", tags=["discovery"])
+    async def root() -> dict[str, Any]:
+        base = get_services().settings.public_base_url.rstrip("/")
+        return {
+            "name": "StructuraMCP",
+            "version": "1.0.0",
+            "description": "Construction & procurement PDF -> schema-strict JSON/CSV (BoQ, quote, invoice, spec sheet).",
+            "mcp": {"endpoint": f"{base}/mcp", "transport": "streamable-http", "tools": TOOL_NAMES},
+            "rest": {"openapi": f"{base}/openapi.json", "docs": f"{base}/docs"},
+            "llms_txt": f"{base}/llms.txt",
+            "pricing": {"usd_per_page": get_services().settings.price_per_page_usd},
+        }
+
+    @app.get("/llms.txt", response_class=PlainTextResponse, tags=["discovery"])
+    async def llms_txt() -> str:
+        text = (ROOT / "public" / "llms.txt").read_text(encoding="utf-8")
+        svc = get_services().settings
+        return text.replace("{BASE_URL}", svc.public_base_url.rstrip("/")).replace(
+            "{PRICE_PER_PAGE}", f"{svc.price_per_page_usd:.2f}")
+
+    @app.get("/.well-known/mcp.json", tags=["discovery"])
+    async def mcp_manifest() -> dict[str, Any]:
+        base = get_services().settings.public_base_url.rstrip("/")
+        tools = await mcp.list_tools()
+        return {
+            "name": "structura-mcp",
+            "title": "StructuraMCP",
+            "version": "1.0.0",
+            "description": "Convert construction & procurement PDFs into schema-strict JSON/CSV.",
+            "endpoint": f"{base}/mcp",
+            "transport": "streamable-http",
+            "authentication": {"type": "bearer", "header": "Authorization", "alternatives": ["X-API-Key", "X-Payment-Proof"]},
+            "tools": [{"name": t.name, "description": (t.description or "").split("\n")[0]} for t in tools],
+            "pricing": {"model": "per_page", "usd": get_services().settings.price_per_page_usd},
+        }
+
+    @app.get("/healthz", tags=["ops"])
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok", "pipeline_version": PIPELINE_VERSION}
+
+    @app.get("/readyz", tags=["ops"])
+    async def readyz(svc: Services = Depends(services_dep)) -> JSONResponse:
+        try:
+            await svc.redis.ping()
+        except Exception as exc:
+            return JSONResponse({"status": "unavailable", "redis": str(exc)}, status_code=503)
+        breaker = await svc.guardrails.breaker.state()
+        return JSONResponse({"status": "ready", "llm_fallback": svc.pipeline.llm is not None,
+                             "margin_breaker_tripped": breaker.tripped})
+
+    # -- schemas ------------------------------------------------------------------------
+    @app.get("/v1/schemas", tags=["schemas"])
+    async def list_schemas_route(include_json_schema: bool = False) -> dict[str, Any]:
+        catalog = schema_catalog()
+        if not include_json_schema:
+            for entry in catalog:
+                entry.pop("json_schema")
+        return {"schemas": catalog}
+
+    @app.get("/v1/schemas/{name}", tags=["schemas"])
+    async def get_schema(name: str) -> dict[str, Any]:
+        spec = resolve_schema(name)
+        if spec is None:
+            from src.errors import schema_suggestion
+
+            raise AgentError("unsupported_schema", f"Unknown schema '{name}'.", "Use one of valid_schemas.",
+                             status=404, **schema_suggestion(name))
+        return next(s for s in schema_catalog() if s["name"] == spec.name)
+
+    # -- parsing -------------------------------------------------------------------------
+    def _respond(result: dict[str, Any], output_format: str) -> Response:
+        if output_format == "csv":
+            return PlainTextResponse(result.pop("csv"), media_type="text/csv", headers={
+                "X-Structura-Confidence": str(result["confidence"]),
+                "X-Structura-Method": result["method"],
+                "X-Structura-Pages-Charged": str(result["billing"]["pages_charged"]),
+                "X-Structura-Needs-Review": str(result["needs_review"]).lower(),
+            })
+        return JSONResponse(result)
+
+    @app.post("/v1/parse", tags=["parse"], summary="Parse an uploaded PDF (multipart)")
+    async def parse_upload(
+        file: UploadFile = File(..., description="The PDF file"),
+        schema_name: str = Form(..., alias="schema", description="boq | invoice | quote | spec_sheet"),
+        output_format: Literal["json", "csv", "both"] = Form("json"),
+        allow_llm: bool = Form(True),
+        account: Account = Depends(current_account),
+        svc: Services = Depends(services_dep),
+    ) -> Response:
+        data = await file.read()
+        check_size(data, svc.settings)
+        result = await run_parse(svc, data, schema_name, account, output_format, allow_llm)
+        return _respond(result, output_format)
+
+    @app.post("/v1/parse/url", tags=["parse"], summary="Parse a PDF given by URL or base64 (JSON body)")
+    async def parse_reference(
+        body: ParseByReference,
+        account: Account = Depends(current_account),
+        svc: Services = Depends(services_dep),
+    ) -> Response:
+        if bool(body.pdf_url) == bool(body.pdf_base64):
+            raise AgentError("missing_document" if not body.pdf_url else "ambiguous_document",
+                             "Provide exactly one of pdf_url or pdf_base64.",
+                             "Use pdf_url for a public link; otherwise pdf_base64.")
+        if resolve_schema(body.schema_name) is None:
+            from src.errors import schema_suggestion
+
+            raise AgentError("unsupported_schema", f"Unknown schema '{body.schema_name}'.",
+                             "GET /v1/schemas and use one of valid_schemas.", **schema_suggestion(body.schema_name))
+        data = await fetch_pdf(body.pdf_url, svc.settings) if body.pdf_url else decode_base64_pdf(body.pdf_base64 or "", svc.settings)
+        result = await run_parse(svc, data, body.schema_name, account, body.output_format, body.allow_llm)
+        return _respond(result, body.output_format)
+
+    @app.post("/v1/validate/boq", tags=["validate"], summary="Validate a BoQ JSON document (free)")
+    async def validate_boq(document: dict[str, Any]) -> dict[str, Any]:
+        from src.mcp_tools import validate_boq_schema
+
+        return await validate_boq_schema.fn(document) if hasattr(validate_boq_schema, "fn") else await validate_boq_schema(document)
+
+    @app.post("/v1/compare/quotes", tags=["validate"], summary="Compare parsed supplier quotes (free)")
+    async def compare_quotes_route(quotes: list[dict[str, Any]]) -> dict[str, Any]:
+        from pydantic import ValidationError
+
+        from src.schemas import strip_computed
+        from src.schemas.quote import SupplierQuote, compare_quotes
+
+        if len(quotes) < 2:
+            raise AgentError("invalid_request", "Provide at least two quotes.", "POST a JSON array of quote documents.")
+        try:
+            models = [SupplierQuote.model_validate(strip_computed(q)) for q in quotes]
+        except ValidationError as exc:
+            raise AgentError("invalid_request", f"A quote failed validation: {exc.errors()[0]['msg']}",
+                             "Send the 'document' objects returned for schema=quote.") from exc
+        return json.loads(compare_quotes(models).model_dump_json())
+
+    # -- billing -------------------------------------------------------------------------
+    async def keyed_account(
+        authorization: str | None = Header(None), x_api_key: str | None = Header(None),
+        svc: Services = Depends(services_dep),
+    ) -> Account:
+        api_key = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else x_api_key
+        if not api_key:
+            raise AgentError("invalid_api_key", "An API key is required for this endpoint.",
+                             "Send 'Authorization: Bearer sk_struct_...'.", status=401)
+        return await svc.billing.resolve_account(api_key, None)
+
+    @app.get("/v1/usage", tags=["billing"])
+    async def usage(month: str | None = None, account: Account = Depends(keyed_account),
+                    svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return await svc.billing.usage(account, month)
+
+    @app.post("/v1/credits/checkout", tags=["billing"], summary="Create a Stripe Checkout link to buy page credits")
+    async def credits_checkout(body: CheckoutRequest, account: Account = Depends(keyed_account),
+                               svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        url = await svc.billing.gateway.create_credit_checkout(account.key_id, body.pages)
+        return {"checkout_url": url, "pages": body.pages,
+                "amount_usd": round(body.pages * svc.settings.price_per_page_usd, 2)}
+
+    @app.get("/v1/credits/success", tags=["billing"], include_in_schema=False)
+    async def credits_success() -> dict[str, str]:
+        return {"status": "Payment received. Credits are added as soon as Stripe confirms the payment."}
+
+    @app.post("/billing/stripe/webhook", tags=["billing"], include_in_schema=False)
+    async def stripe_webhook(request: Request, svc: Services = Depends(services_dep)) -> dict[str, str]:
+        body = await request.body()
+        signature = request.headers.get("stripe-signature", "")
+        if not svc.settings.stripe_webhook_secret:
+            raise AgentError("webhook_disabled", "Stripe webhooks are not configured.", "Set STRIPE_WEBHOOK_SECRET.", status=503)
+        try:
+            event = svc.billing.gateway.construct_event(body, signature)
+        except Exception as exc:
+            raise AgentError("invalid_signature", "Stripe signature verification failed.", "", status=400) from exc
+        event_dict = event.to_dict() if hasattr(event, "to_dict") else dict(event)
+        return {"result": await svc.billing.handle_stripe_event(event_dict)}
+
+    # -- admin -----------------------------------------------------------------------------
+    def require_admin(x_admin_token: str | None = Header(None), svc: Services = Depends(services_dep)) -> None:
+        if not svc.settings.admin_token or x_admin_token != svc.settings.admin_token:
+            raise AgentError("forbidden", "Admin token missing or invalid.", "Send X-Admin-Token.", status=403)
+
+    @app.post("/admin/keys", tags=["admin"], dependencies=[Depends(require_admin)])
+    async def create_key(body: CreateKeyRequest, svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return await svc.billing.create_api_key(body.customer, body.plan, body.credits, body.monthly_llm_cap_usd,
+                                                body.stripe_customer_id)
+
+    @app.post("/admin/keys/{key_id}/credits", tags=["admin"], dependencies=[Depends(require_admin)])
+    async def add_credits(key_id: str, pages: int, svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return {"key_id": key_id, "credit_balance_pages": await svc.billing.add_credits(key_id, pages)}
+
+    @app.get("/admin/breaker", tags=["admin"], dependencies=[Depends(require_admin)])
+    async def breaker_state(svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return (await svc.guardrails.breaker.state()).__dict__
+
+    @app.post("/admin/breaker/reset", tags=["admin"], dependencies=[Depends(require_admin)])
+    async def breaker_reset(svc: Services = Depends(services_dep)) -> dict[str, str]:
+        await svc.guardrails.breaker.reset()
+        return {"status": "reset"}
+
+    app.mount("/", mcp_app)  # serves POST/GET /mcp (Streamable HTTP); mounted last so REST routes win
+    return app
+
+
+app = create_app()
+
+
+def cli() -> None:
+    parser = argparse.ArgumentParser(prog="structura-mcp", description=__doc__)
+    parser.add_argument("--transport", choices=["api", "stdio", "streamable-http"], default="api",
+                        help="api: unified REST + MCP (default); stdio: MCP over stdio; streamable-http: MCP only")
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--port", type=int, default=None)
+    args = parser.parse_args()
+    settings = get_settings()
+    host, port = args.host or settings.host, args.port or settings.port
+    if args.transport == "stdio":
+        mcp.run(transport="stdio", show_banner=False)
+    elif args.transport == "streamable-http":
+        mcp.run(transport="streamable-http", host=host, port=port, path="/mcp")
+    else:
+        import uvicorn
+
+        uvicorn.run("src.main:app", host=host, port=port, proxy_headers=True, forwarded_allow_ips="*")
+
+
+if __name__ == "__main__":
+    cli()
