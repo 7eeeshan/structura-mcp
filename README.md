@@ -136,7 +136,7 @@ Remote server (hosted instance) through the `mcp-remote` bridge:
     "structura": {
       "command": "npx",
       "args": [
-        "-y", "mcp-remote", "https://structura.example.com/mcp",
+        "-y", "mcp-remote", "https://api-production-50c65b43.up.railway.app/mcp",
         "--header", "Authorization: Bearer ${STRUCTURA_API_KEY}"
       ],
       "env": { "STRUCTURA_API_KEY": "sk_struct_..." }
@@ -165,7 +165,7 @@ Local stdio server (runs the parser on your machine, bills against your key in y
 ```
 
 Clients with native remote-MCP support (Claude connectors, Cursor, VS Code, the MCP Inspector)
-can point straight at `https://structura.example.com/mcp` with an `Authorization: Bearer` header.
+can point straight at `https://api-production-50c65b43.up.railway.app/mcp` with an `Authorization: Bearer` header.
 
 ### MCP marketplace / registry listing metadata
 
@@ -178,12 +178,12 @@ URL and version with yours, and validate with the registry's publisher CLI befor
   "title": "StructuraMCP",
   "description": "Convert messy construction & procurement PDFs (Bills of Quantities, supplier quotes, VAT invoices, spec sheets) into schema-strict JSON and CSV. Deterministic parsing first, LLM fallback only when needed. $0.08 per page.",
   "version": "1.0.0",
-  "websiteUrl": "https://structura.example.com",
+  "websiteUrl": "https://api-production-50c65b43.up.railway.app",
   "repository": { "url": "https://github.com/your-org/structura-mcp", "source": "github" },
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://structura.example.com/mcp",
+      "url": "https://api-production-50c65b43.up.railway.app/mcp",
       "headers": [
         { "name": "Authorization", "description": "Bearer API key (sk_struct_...)", "isRequired": true, "isSecret": true }
       ]
@@ -246,7 +246,7 @@ Every error is JSON an agent can act on:
 ```json
 {"error": {"code": "unsupported_schema", "message": "Unknown schema 'boqx'.",
            "hint": "GET /v1/schemas and use one of valid_schemas.", "retryable": false,
-           "docs": "https://structura.example.com/llms.txt#errors",
+           "docs": "https://api-production-50c65b43.up.railway.app/llms.txt#errors",
            "valid_schemas": ["boq", "invoice", "quote", "spec_sheet"], "did_you_mean": "boq"}}
 ```
 
