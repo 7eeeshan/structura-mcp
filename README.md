@@ -1,5 +1,7 @@
 # StructuraMCP
 
+[![StructuraMCP MCP server](https://glama.ai/mcp/servers/7eeeshan/structura-mcp/badges/score.svg)](https://glama.ai/mcp/servers/7eeeshan/structura-mcp)
+
 **Messy construction & procurement PDFs in, schema-strict JSON and CSV out.**
 
 StructuraMCP turns multi-page Bills of Quantities, supplier quotes, commercial/VAT invoices and
@@ -15,6 +17,12 @@ keeps cost of goods well under $0.01 per page while charging **$0.08 per parsed 
 | Agent discovery | `/llms.txt`, `/openapi.json`, `/.well-known/mcp.json` |
 | Schemas | `boq`, `invoice`, `quote`, `spec_sheet` |
 | Billing | $0.08/page, prepaid credits, Stripe metered subscriptions, or `X-Payment-Proof` per request |
+
+---
+
+## Try it on Glama
+
+StructuraMCP is listed on [Glama](https://glama.ai/mcp/servers/7eeeshan/structura-mcp). There you can browse its tools and check its quality score, and test the server online with the [MCP Inspector](https://glama.ai/mcp/inspector) before installing anything. For the hosted version, get a free key with 20 trial pages at https://api-production-50c65b43.up.railway.app.
 
 ---
 
