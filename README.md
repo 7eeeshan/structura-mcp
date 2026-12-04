@@ -172,8 +172,9 @@ can point straight at `https://api-production-50c65b43.up.railway.app/mcp` with 
 
 ### MCP marketplace / registry listing metadata
 
-`server.json`-style entry for the MCP Registry and directory listings (replace the namespace,
-URL and version with yours, and validate with the registry's publisher CLI before submitting):
+The live listing is [`server.json`](server.json) (remote-only), published to the official MCP
+Registry by `.github/workflows/publish-mcp-registry.yml` (run it from the Actions tab, or push a
+`v*` tag after bumping `version`). The fuller template below also covers a PyPI package:
 
 ```json
 {
