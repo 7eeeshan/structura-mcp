@@ -156,8 +156,8 @@ class StripeGateway:
         except stripe.StripeError as exc:
             logger.warning("stripe checkout failed: %s", exc)
             err = BillingError("payment_provider_error", "Stripe rejected the checkout request.",
-                               "Retry later; if it persists the operator must check STRIPE_SECRET_KEY "
-                               "(it must be a secret key, sk_..., not a publishable pk_... key).")
+                               "Retry later. If it persists, the operator should check the server logs: "
+                               "STRIPE_SECRET_KEY must be a secret sk_ key and card payments must be enabled.")
             err.status_code = 502
             raise err from exc
         return session.url
@@ -167,6 +167,7 @@ class StripeGateway:
             self.client.v1.checkout.sessions.create,
             {
                 "mode": "payment",
+                "payment_method_types": ["card"],
                 "success_url": self.settings.stripe_credit_success_url,
                 "cancel_url": self.settings.stripe_credit_cancel_url,
                 "line_items": [{
