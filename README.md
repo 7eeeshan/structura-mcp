@@ -447,4 +447,4 @@ These were made without further input; change them freely.
 
 ## License
 
-Proprietary. All rights reserved.
+[GNU AGPL-3.0](LICENSE). You can use, modify and self-host StructuraMCP; if you run a modified version as a network service, you must publish your changes under the same license. The hosted service at https://api-production-50c65b43.up.railway.app is the easiest way to use it.

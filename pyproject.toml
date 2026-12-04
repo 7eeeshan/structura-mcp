@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "Convert messy multi-page PDFs (Bills of Quantities, supplier quotes, commercial invoices, spec sheets) into schema-strict JSON and CSV over MCP and REST."
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "Proprietary" }
+license = { text = "AGPL-3.0-only" }
 authors = [{ name = "StructuraMCP" }]
 keywords = ["mcp", "pdf", "bill-of-quantities", "invoice", "extraction", "fastmcp"]
 dependencies = [
