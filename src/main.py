@@ -35,6 +35,7 @@ from src.documents import check_size, decode_base64_pdf, fetch_pdf
 from src.errors import AgentError, from_exception, payload
 from src.extractors.deterministic import ExtractionError
 from src.extractors.pipeline import PIPELINE_VERSION
+from src.idle import IdleMiddleware, IdleTracker, make_idle_hook
 from src.mcp_tools import TOOL_NAMES, mcp
 from src.schemas import resolve_schema, schema_catalog
 from src.services import Services, get_services, run_parse
@@ -134,15 +135,18 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     mcp_app = mcp.http_app(path="/mcp")
 
+    idle_tracker = IdleTracker(settings.idle_disconnect_s, make_idle_hook(get_services))
+
     @contextlib.asynccontextmanager
     async def app_lifespan(app: FastAPI) -> AsyncIterator[None]:
         svc = get_services()
         task = None
-        if svc.billing.gateway.enabled:
+        if svc.billing.gateway.enabled and not svc.settings.idle_sleep:
             task = asyncio.create_task(svc.reporter.run_forever())
         try:
             yield
         finally:
+            await idle_tracker.close()
             if task:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -159,6 +163,8 @@ def create_app(services: Services | None = None) -> FastAPI:
         lifespan=combine_lifespans(app_lifespan, mcp_app.lifespan),
     )
     app.add_middleware(PaymentGateMiddleware)
+    if settings.idle_sleep:
+        app.add_middleware(IdleMiddleware, tracker=idle_tracker)
 
     # -- error handlers -----------------------------------------------------------
     @app.exception_handler(AgentError)

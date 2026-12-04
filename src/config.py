@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     breaker_min_revenue_usd: float = Field(1.0, alias="STRUCTURA_BREAKER_MIN_REVENUE_USD")
     default_monthly_llm_cap_usd: float = Field(25.0, alias="STRUCTURA_DEFAULT_MONTHLY_LLM_CAP_USD")
     free_trial_pages: int = Field(0, alias="STRUCTURA_FREE_TRIAL_PAGES")
+    # Sleep-friendly mode for serverless hosts (e.g. Railway Free): no background loops, and
+    # Redis connections are closed after this many idle seconds so the container can sleep.
+    idle_sleep: bool = Field(False, alias="STRUCTURA_IDLE_SLEEP")
+    idle_disconnect_s: float = Field(20.0, alias="STRUCTURA_IDLE_DISCONNECT_S")
 
     # --- Stripe --------------------------------------------------------------
     stripe_secret_key: str = Field("", alias="STRIPE_SECRET_KEY")

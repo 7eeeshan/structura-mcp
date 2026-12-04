@@ -333,6 +333,15 @@ qty × rate) lifts it to 1.00.
 
 ---
 
+## Running on a free host (Railway Free plan)
+
+Railway's Free plan ($0, no card, $5 of usage a month) puts a service to sleep after a few
+idle minutes without outbound traffic and wakes it on the next request. Set
+`STRUCTURA_IDLE_SLEEP=true` so StructuraMCP lets that happen: it skips the background Stripe
+usage loop, flushes queued usage itself, and closes its Redis connections after
+`STRUCTURA_IDLE_DISCONNECT_S` (default 20) seconds without requests. The first request after
+a sleep takes a few extra seconds while the container and Redis wake up.
+
 ## Getting paid
 
 All revenue is collected by **Stripe**: metered subscriptions report usage through Stripe

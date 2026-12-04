@@ -378,3 +378,63 @@ def test_validate_and_compare_rest(client):
     assert resp.json()["valid"] and resp.json()["arithmetic_issues"] == []
     resp = client.post("/v1/compare/quotes", json=[{"items": []}])
     assert resp.status_code == 422 and resp.json()["error"]["code"] == "invalid_request"
+
+
+# ---------------------------------------------------------------------------
+# Sleep-friendly mode (STRUCTURA_IDLE_SLEEP) for serverless hosts
+# ---------------------------------------------------------------------------
+async def test_idle_tracker_fires_only_after_quiet_period():
+    import asyncio
+
+    from src.idle import IdleTracker
+
+    calls: list[int] = []
+
+    async def hook() -> None:
+        calls.append(1)
+
+    tracker = IdleTracker(0.05, hook)
+    tracker.enter()
+    tracker.exit()
+    await asyncio.sleep(0.02)
+    tracker.enter()  # a new request arrives before the quiet period ends
+    await asyncio.sleep(0.08)
+    assert calls == []  # still busy: nothing closed
+    tracker.exit()
+    await asyncio.sleep(0.08)
+    assert calls == [1]
+    await tracker.close()
+
+
+def test_idle_sleep_mode_closes_redis_and_skips_reporter_loop(settings, make_services, monkeypatch):
+    import time
+
+    settings = settings.model_copy(update={"idle_sleep": True, "idle_disconnect_s": 0.05})
+    svc = make_services(None)
+    svc.settings = settings
+    svc.billing.settings = settings
+    disconnects: list[int] = []
+    flushes: list[int] = []
+    real_disconnect = svc.redis.connection_pool.disconnect
+
+    async def counting_disconnect(*args, **kwargs):
+        disconnects.append(1)
+        return await real_disconnect(*args, **kwargs)
+
+    async def counting_flush(*args, **kwargs):
+        flushes.append(1)
+        return 0
+
+    async def never(*args, **kwargs):  # the background loop must not start in idle mode
+        raise AssertionError("reporter loop started")
+
+    monkeypatch.setattr(svc.redis.connection_pool, "disconnect", counting_disconnect)
+    monkeypatch.setattr(svc.reporter, "flush", counting_flush)
+    monkeypatch.setattr(svc.reporter, "run_forever", never)
+    with TestClient(create_app(svc)) as c:
+        assert c.get("/healthz").status_code == 200
+        assert c.get("/v1/schemas").status_code == 200
+        time.sleep(0.3)
+        assert disconnects == [1]
+        assert flushes == ([1] if svc.billing.gateway.enabled else [])
+        assert c.get("/v1/schemas").status_code == 200  # reconnects on demand after idling
