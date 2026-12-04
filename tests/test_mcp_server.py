@@ -201,6 +201,17 @@ def test_discovery_endpoints(client):
     assert client.get("/readyz").json()["status"] == "ready"
 
 
+def test_browsers_get_landing_page_agents_get_json(client):
+    page = client.get("/", headers={"Accept": "text/html,application/xhtml+xml"})
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+    assert "https://structura.test/mcp" in page.text and "$0.08" in page.text
+    assert "{BASE_URL}" not in page.text and "{FREE_TRIAL_PAGES}" not in page.text
+    assert client.get("/", headers={"Accept": "application/json"}).json()["name"] == "StructuraMCP"
+    thanks = client.get("/v1/credits/success", headers={"Accept": "text/html"})
+    assert thanks.headers["content-type"].startswith("text/html")
+    assert "status" in client.get("/v1/credits/success").json()
+
+
 def test_payment_gate_returns_402_before_upload(client, sample_pdfs):
     data, _, _ = sample_pdfs["boq_grid_multipage"]
     resp = client.post("/v1/parse", files={"file": ("b.pdf", data)}, data={"schema": "boq"})

@@ -24,7 +24,7 @@ from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastmcp.utilities.lifespan import combine_lifespans
 from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -186,8 +186,18 @@ def create_app(services: Services | None = None) -> FastAPI:
         return JSONResponse(payload(err, get_services().settings.public_base_url), status_code=422)
 
     # -- discovery ------------------------------------------------------------------
-    @app.get("/", tags=["discovery"])
-    async def root() -> dict[str, Any]:
+    def _render_public(name: str) -> str:
+        text = (ROOT / "public" / name).read_text(encoding="utf-8")
+        svc = get_services().settings
+        return text.replace("{BASE_URL}", svc.public_base_url.rstrip("/")).replace(
+            "{PRICE_PER_PAGE}", f"{svc.price_per_page_usd:.2f}").replace(
+            "{FREE_TRIAL_PAGES}", str(svc.free_trial_pages))
+
+    @app.get("/", tags=["discovery"], response_model=None)
+    async def root(request: Request) -> dict[str, Any] | HTMLResponse:
+        # Browsers get the landing page; agents and scripts keep getting the JSON index.
+        if "text/html" in request.headers.get("accept", ""):
+            return HTMLResponse(_render_public("index.html"))
         base = get_services().settings.public_base_url.rstrip("/")
         return {
             "name": "StructuraMCP",
@@ -201,11 +211,7 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     @app.get("/llms.txt", response_class=PlainTextResponse, tags=["discovery"])
     async def llms_txt() -> str:
-        text = (ROOT / "public" / "llms.txt").read_text(encoding="utf-8")
-        svc = get_services().settings
-        return text.replace("{BASE_URL}", svc.public_base_url.rstrip("/")).replace(
-            "{PRICE_PER_PAGE}", f"{svc.price_per_page_usd:.2f}").replace(
-            "{FREE_TRIAL_PAGES}", str(svc.free_trial_pages))
+        return _render_public("llms.txt")
 
     @app.get("/.well-known/mcp.json", tags=["discovery"])
     async def mcp_manifest() -> dict[str, Any]:
@@ -353,8 +359,14 @@ def create_app(services: Services | None = None) -> FastAPI:
                 "amount_usd": round(body.pages * svc.settings.price_per_page_usd, 2)}
 
     @app.get("/v1/credits/success", tags=["billing"], include_in_schema=False)
-    async def credits_success() -> dict[str, str]:
-        return {"status": "Payment received. Credits are added as soon as Stripe confirms the payment."}
+    async def credits_success(request: Request) -> Any:
+        status = "Payment received. Credits are added as soon as Stripe confirms the payment."
+        if "text/html" in request.headers.get("accept", ""):
+            return HTMLResponse(f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>StructuraMCP</title>"
+                                f"<meta name='viewport' content='width=device-width, initial-scale=1'></head>"
+                                f"<body style='font-family:system-ui;max-width:560px;margin:80px auto;padding:0 24px'>"
+                                f"<h1>Thank you</h1><p>{status}</p><p><a href='/'>Back to StructuraMCP</a></p></body></html>")
+        return {"status": status}
 
     @app.post("/billing/stripe/webhook", tags=["billing"], include_in_schema=False)
     async def stripe_webhook(request: Request, svc: Services = Depends(services_dep)) -> dict[str, str]:
