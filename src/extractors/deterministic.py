@@ -49,11 +49,11 @@ class ExtractionError(Exception):
 HEADER_SYNONYMS: dict[str, dict[str, tuple[str, ...]]] = {
     "boq": {
         "item_code": ("item", "item no", "item ref", "ref", "reference", "code", "no", "sr no", "s no", "sl no", "item code", "pos", "position", "clause"),
-        "description": ("description", "description of work", "description of works", "particulars", "work item", "details", "item description", "specification", "scope"),
-        "unit": ("unit", "units", "uom", "u o m", "unit of measure", "measure"),
+        "description": ("description", "description of work", "description of works", "particulars", "work item", "details", "item description", "specification", "scope", "narrative"),
+        "unit": ("unit", "units", "uom", "u o m", "unit of measure", "measure", "meas"),
         "qty": ("qty", "quantity", "quantities", "qnty", "qty measured", "est qty", "estimated quantity", "no of units"),
         "rate": ("rate", "unit rate", "unit price", "price", "rate per unit", "unit cost"),
-        "amount": ("amount", "total", "total amount", "extended amount", "sum", "cost", "total cost", "value", "line total", "extension"),
+        "amount": ("amount", "total", "total amount", "extended amount", "sum", "cost", "total cost", "value", "line total", "extension", "extn"),
     },
     "invoice": {
         "item_code": ("item", "item no", "item code", "sku", "part no", "part number", "code", "article", "article no", "product code", "ref"),
