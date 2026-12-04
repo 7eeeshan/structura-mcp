@@ -210,13 +210,29 @@ def boq_borderless_messy() -> tuple[bytes, str, dict[str, Any]]:
 
 
 def boq_unknown_headers() -> tuple[bytes, str, dict[str, Any]]:
-    """Grid BoQ whose header vocabulary is not in the synonym table (self-heal target)."""
+    """Grid BoQ whose header vocabulary is not in the synonym table (self-heal target).
+
+    The nightly self-heal run is expected to learn these headers, so unit tests that need
+    headers which stay unknown use ``boq_alien_headers`` instead.
+    """
+    return _boq_with_headers(["Pos.", "Narrative", "Meas.", "Qty", "Unit Cost", "Extn"])
+
+
+def boq_alien_headers() -> tuple[bytes, str, dict[str, Any]]:
+    """Like ``boq_unknown_headers`` but with headers no synonym table will ever contain.
+
+    Deliberately not in SAMPLES, so the self-heal regression never learns them and the
+    tests for the low-confidence path keep exercising it after a synonym patch.
+    """
+    return _boq_with_headers(["Pos.", "Qzwording", "Qzmeas", "Qty", "Unit Cost", "Qzextn"])
+
+
+def _boq_with_headers(headers: list[str]) -> tuple[bytes, str, dict[str, Any]]:
     expected = _boq_expected()
     c = Canvas()
     c.text(40, 50, "SCHEDULE OF PRICES", size=13)
     c.text(40, 66, "Project: Riverside Clinic Extension")
     cols = [40, 80, 300, 340, 400, 470, 555]
-    headers = ["Pos.", "Narrative", "Meas.", "Qty", "Unit Cost", "Extn"]
     align = ["l", "l", "l", "r", "r", "r"]
     h = 16.0
     y = 90.0

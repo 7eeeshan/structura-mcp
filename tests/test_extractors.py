@@ -163,11 +163,11 @@ def test_spec_sheet(sample_pdfs):
 
 
 def test_unknown_headers_are_logged_for_self_heal(sample_pdfs):
-    data, schema, _ = sample_pdfs["boq_unknown_headers"]
+    data, schema, _ = sample_pdfs["boq_alien_headers"]
     result = det.extract(data, schema)
     assert result.document["items"] == []
     entry = result.stats.unmapped_headers[0]
-    assert {"Narrative", "Meas.", "Extn"} <= set(entry["headers"])
+    assert {"Qzwording", "Qzmeas", "Qzextn"} <= set(entry["headers"])
     assert entry["sample_rows"] and len(entry["sample_rows"][0]) == 6
 
 
@@ -278,7 +278,7 @@ async def test_high_confidence_never_calls_llm_and_caches(redis, settings, sampl
 
 
 async def test_low_confidence_routes_to_llm_once(redis, settings, sample_pdfs):
-    data, schema, expected = sample_pdfs["boq_unknown_headers"]
+    data, schema, expected = sample_pdfs["boq_alien_headers"]
     llm_doc = {"project_name": "Riverside Clinic Extension", "contractor": None, "currency": "USD",
                "stated_subtotal": None, "stated_vat": None, "stated_total": expected["stated_total"],
                "items": [{**i, "section": None, "page": 1} for i in expected["items"]]}
@@ -288,7 +288,7 @@ async def test_low_confidence_routes_to_llm_once(redis, settings, sample_pdfs):
     assert out.method == "llm" and out.confidence >= 0.95 and not out.needs_review
     assert len(out.document["items"]) == 14 and out.llm_cost_usd > 0
     assert len(llm.calls) == 1
-    assert "Narrative" in llm.calls[0]["user_text"]  # page text was sent
+    assert "Qzwording" in llm.calls[0]["user_text"]  # page text was sent
 
     # Result cache wiped (e.g. pipeline upgrade): the LLM answer is still cached -> no second payment.
     await redis.delete(pipe.result_key(out.sha256, SCHEMAS["boq"]))
@@ -301,7 +301,7 @@ async def test_low_confidence_routes_to_llm_once(redis, settings, sample_pdfs):
 
 async def test_low_confidence_without_llm_logs_failure(redis, settings, sample_pdfs):
     pipe = _pipeline(redis, settings, None)
-    data, schema, _ = sample_pdfs["boq_unknown_headers"]
+    data, schema, _ = sample_pdfs["boq_alien_headers"]
     out = await pipe.parse(data, schema)
     assert out.needs_review and any("no LLM fallback" in w for w in out.warnings)
     log = Path(settings.failure_log_path).read_text().strip().splitlines()
@@ -317,7 +317,7 @@ async def test_breaker_blocks_llm(redis, settings, sample_pdfs):
     await pipe.guardrails.record_llm_cost(None, 0.30)  # 30% > 25% -> trips
     state = await pipe.guardrails.breaker.state()
     assert state.tripped
-    data, schema, _ = sample_pdfs["boq_unknown_headers"]
+    data, schema, _ = sample_pdfs["boq_alien_headers"]
     out = await pipe.parse(data, schema)
     assert llm.calls == [] and any("margin_circuit_breaker_open" in w for w in out.warnings)
 
@@ -375,15 +375,15 @@ def test_merge_llm_replaces_only_weak_pages():
 # ---------------------------------------------------------------------------
 def test_self_heal_infers_unknown_columns_and_drafts_patch(sample_pdfs):
     agent = _load_self_heal()
-    data, schema, _ = sample_pdfs["boq_unknown_headers"]
+    data, schema, _ = sample_pdfs["boq_alien_headers"]
     entry = det.extract(data, schema).stats.unmapped_headers[0]
     inferred = agent.infer_columns(schema, entry["all_headers"], entry["sample_rows"])
-    assert inferred["Narrative"][0] == "description"
-    assert inferred["Meas."][0] == "unit"
-    assert inferred["Extn"][0] == "amount" and "qty x rate" in inferred["Extn"][1]
+    assert inferred["Qzwording"][0] == "description"
+    assert inferred["Qzmeas"][0] == "unit"
+    assert inferred["Qzextn"][0] == "amount" and "qty x rate" in inferred["Qzextn"][1]
     new_source, diff, accepted = agent.draft_patch(agent.collect_proposals([entry]))
-    assert '"narrative"' in diff and '"extn"' in diff
-    assert {a["synonym"] for a in accepted} == {"narrative", "meas", "extn"}
+    assert '"qzwording"' in diff and '"qzextn"' in diff
+    assert {a["synonym"] for a in accepted} == {"qzwording", "qzmeas", "qzextn"}
     compile(new_source, "deterministic.py", "exec")  # patched module is valid Python
 
 

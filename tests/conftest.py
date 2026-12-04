@@ -103,4 +103,6 @@ def services(make_services) -> Iterator[Services]:
 
 @pytest.fixture(scope="session")
 def sample_pdfs() -> dict[str, tuple[bytes, str, dict[str, Any]]]:
-    return {name: builder() for name, builder in samples.SAMPLES.items()}
+    built = {name: builder() for name, builder in samples.SAMPLES.items()}
+    built["boq_alien_headers"] = samples.boq_alien_headers()
+    return built
