@@ -54,7 +54,10 @@ class Settings(BaseSettings):
     breaker_cooldown_s: int = Field(900, alias="STRUCTURA_BREAKER_COOLDOWN_S")
     breaker_min_revenue_usd: float = Field(1.0, alias="STRUCTURA_BREAKER_MIN_REVENUE_USD")
     default_monthly_llm_cap_usd: float = Field(25.0, alias="STRUCTURA_DEFAULT_MONTHLY_LLM_CAP_USD")
+    # Self-serve signup (POST /v1/keys): free pages per new key, and abuse limits.
     free_trial_pages: int = Field(0, alias="STRUCTURA_FREE_TRIAL_PAGES")
+    signup_per_ip_per_day: int = Field(3, alias="STRUCTURA_SIGNUP_PER_IP_PER_DAY")
+    signup_global_per_day: int = Field(200, alias="STRUCTURA_SIGNUP_GLOBAL_PER_DAY")
     # Sleep-friendly mode for serverless hosts (e.g. Railway Free): no background loops, and
     # Redis connections are closed after this many idle seconds so the container can sleep.
     idle_sleep: bool = Field(False, alias="STRUCTURA_IDLE_SLEEP")

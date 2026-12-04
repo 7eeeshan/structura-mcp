@@ -23,6 +23,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import secrets
 import time
 from collections.abc import Awaitable, Callable
@@ -36,6 +37,7 @@ from src.billing.guardrails import MICRO, PREFIX, Guardrails, month_key
 from src.config import Settings
 
 logger = logging.getLogger(__name__)
+EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[a-z]{2,}")
 
 API_KEY_PREFIX = "sk_struct_"
 
@@ -210,10 +212,42 @@ class BillingService:
             record["stripe_customer_id"] = stripe_customer_id
             await self.redis.hset(f"{PREFIX}stripe_customers", stripe_customer_id, kid)
         await self.redis.hset(f"{PREFIX}key:{kid}", mapping=record)
-        initial = credits + self.settings.free_trial_pages
+        initial = credits
         if initial:
             await self.redis.incrby(f"{PREFIX}credits:{kid}", initial)
         return {"api_key": api_key, "key_id": kid, "plan": plan, "credits_pages": initial}
+
+    async def signup(self, email: str, client_ip: str) -> dict[str, Any]:
+        """Self-serve key with the configured free trial pages; one per email, rate limited per IP."""
+        email = email.strip().lower()
+        if not EMAIL_RE.fullmatch(email) or len(email) > 254:
+            raise BillingError("invalid_email", "That email address does not look valid.",
+                               "Send JSON {\"email\": \"you@example.com\"}.")
+        day = datetime.now(UTC).strftime("%Y%m%d")
+        email_hash = hashlib.sha256(email.encode()).hexdigest()[:32]
+        limits = [
+            (f"{PREFIX}signup:ip:{day}:{client_ip}", self.settings.signup_per_ip_per_day),
+            (f"{PREFIX}signup:all:{day}", self.settings.signup_global_per_day),
+        ]
+        for key, limit in limits:
+            if int(await self.redis.get(key) or 0) >= limit:
+                err = BillingError("signup_rate_limited", "Too many new keys today.",
+                                   "Try again tomorrow, or buy credits with an existing key via POST /v1/credits/checkout.")
+                err.status_code = 429
+                raise err
+        if not await self.redis.set(f"{PREFIX}signup:email:{email_hash}", "1", nx=True):
+            err = BillingError("email_already_registered", "A key was already issued for this email.",
+                               "Use your existing key; buy more pages with POST /v1/credits/checkout.")
+            err.status_code = 409
+            raise err
+        for key, _ in limits:
+            pipe = self.redis.pipeline()
+            pipe.incr(key)
+            pipe.expire(key, 60 * 60 * 26)
+            await pipe.execute()
+        created = await self.create_api_key(f"signup:{email_hash}", "prepaid", self.settings.free_trial_pages)
+        await self.redis.hset(f"{PREFIX}key:{created['key_id']}", "email", email)
+        return created
 
     async def account_for_key(self, api_key: str) -> Account | None:
         kid = key_id_for(api_key)
@@ -255,7 +289,8 @@ class BillingService:
         if account is None:
             raise PaymentRequired(
                 "payment_required", "No API key or payment proof supplied.",
-                "Retry with 'Authorization: Bearer <api key>' or 'X-Payment-Proof: <Stripe PaymentIntent id>'.",
+                "Retry with 'Authorization: Bearer <api key>' or 'X-Payment-Proof: <Stripe PaymentIntent id>'. "
+                "No key yet? POST /v1/keys with {\"email\": \"...\"} for a free one with trial pages.",
                 **self.payment_options(pages=None),
             )
         return account

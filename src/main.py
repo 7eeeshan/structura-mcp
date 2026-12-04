@@ -114,6 +114,10 @@ class CheckoutRequest(BaseModel):
     pages: int = Field(..., ge=10, le=1_000_000, description="Number of page credits to buy")
 
 
+class SignupRequest(BaseModel):
+    email: str = Field(..., description="Contact email; one free key per address")
+
+
 class CreateKeyRequest(BaseModel):
     customer: str
     plan: Literal["prepaid", "metered"] = "prepaid"
@@ -200,7 +204,8 @@ def create_app(services: Services | None = None) -> FastAPI:
         text = (ROOT / "public" / "llms.txt").read_text(encoding="utf-8")
         svc = get_services().settings
         return text.replace("{BASE_URL}", svc.public_base_url.rstrip("/")).replace(
-            "{PRICE_PER_PAGE}", f"{svc.price_per_page_usd:.2f}")
+            "{PRICE_PER_PAGE}", f"{svc.price_per_page_usd:.2f}").replace(
+            "{FREE_TRIAL_PAGES}", str(svc.free_trial_pages))
 
     @app.get("/.well-known/mcp.json", tags=["discovery"])
     async def mcp_manifest() -> dict[str, Any]:
@@ -327,6 +332,13 @@ def create_app(services: Services | None = None) -> FastAPI:
             raise AgentError("invalid_api_key", "An API key is required for this endpoint.",
                              "Send 'Authorization: Bearer sk_struct_...'.", status=401)
         return await svc.billing.resolve_account(api_key, None)
+
+    @app.post("/v1/keys", tags=["billing"], summary="Get a free API key with trial pages (one per email)")
+    async def signup(body: SignupRequest, request: Request, svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        client_ip = request.client.host if request.client else "unknown"
+        created = await svc.billing.signup(body.email, client_ip)
+        return {**created, "next": "Send 'Authorization: Bearer <api_key>' to /v1/parse or /mcp. "
+                                   "Buy more pages with POST /v1/credits/checkout."}
 
     @app.get("/v1/usage", tags=["billing"])
     async def usage(month: str | None = None, account: Account = Depends(keyed_account),

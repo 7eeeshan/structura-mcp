@@ -24,6 +24,7 @@ Base URL: {BASE_URL}
 - POST /v1/parse/url  (JSON: {"schema": "boq", "pdf_url": "https://..."} or {"schema": "invoice", "pdf_base64": "..."})
 - GET  /v1/schemas, GET /v1/schemas/{name}
 - POST /v1/validate/boq, POST /v1/compare/quotes  (free)
+- POST /v1/keys {"email": "..."}  (free API key with trial pages)
 - GET  /v1/usage, POST /v1/credits/checkout {"pages": 500}
 
 ## Schemas
@@ -36,6 +37,7 @@ Base URL: {BASE_URL}
 
 ## Payment
 
+- New here? `POST {BASE_URL}/v1/keys` with JSON `{"email": "you@example.com"}` returns an API key with {FREE_TRIAL_PAGES} free pages (one key per email).
 - API key with prepaid page credits (`Authorization: Bearer sk_struct_...`), or a metered Stripe subscription.
 - No key? Send `X-Payment-Proof: pi_...` (a succeeded USD Stripe PaymentIntent). Its value becomes pages at ${PRICE_PER_PAGE}/page; unused pages stay on that proof for later calls.
 - HTTP 402 responses include `pages_required`, `amount_due_usd`, `credit_balance_pages` and `payment_options` with exact next steps.

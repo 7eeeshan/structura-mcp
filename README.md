@@ -62,7 +62,10 @@ cp .env.example .env            # set STRUCTURA_ADMIN_TOKEN at minimum
 docker compose up -d --build
 curl localhost:8000/healthz
 
-# create an API key with 500 prepaid pages
+# self-serve: anyone can get a key with STRUCTURA_FREE_TRIAL_PAGES free pages (one per email)
+curl -s -X POST localhost:8000/v1/keys -H 'content-type: application/json' -d '{"email": "you@example.com"}'
+
+# admin: create an API key with 500 prepaid pages
 curl -s -X POST localhost:8000/admin/keys \
   -H "X-Admin-Token: $STRUCTURA_ADMIN_TOKEN" -H 'content-type: application/json' \
   -d '{"customer":"acme","plan":"prepaid","credits":500}'

@@ -438,3 +438,36 @@ def test_idle_sleep_mode_closes_redis_and_skips_reporter_loop(settings, make_ser
         assert disconnects == [1]
         assert flushes == ([1] if svc.billing.gateway.enabled else [])
         assert c.get("/v1/schemas").status_code == 200  # reconnects on demand after idling
+
+
+# ---------------------------------------------------------------------------
+# Self-serve signup (POST /v1/keys)
+# ---------------------------------------------------------------------------
+def test_signup_issues_trial_key_once_per_email(settings, make_services):
+    svc = make_services(None)
+    svc.billing.settings = settings.model_copy(update={"free_trial_pages": 20, "signup_per_ip_per_day": 2})
+    with TestClient(create_app(svc)) as c:
+        first = c.post("/v1/keys", json={"email": "Buyer@Example.com"})
+        assert first.status_code == 200, first.text
+        key = first.json()["api_key"]
+        assert key.startswith("sk_struct_") and first.json()["credits_pages"] == 20
+        usage = c.get("/v1/usage", headers={"Authorization": f"Bearer {key}"})
+        assert usage.status_code == 200 and usage.json()["credit_balance_pages"] == 20
+
+        again = c.post("/v1/keys", json={"email": "buyer@example.com"})
+        assert again.status_code == 409 and again.json()["error"]["code"] == "email_already_registered"
+
+        bad = c.post("/v1/keys", json={"email": "not-an-email"})
+        assert bad.status_code == 400 and bad.json()["error"]["code"] == "invalid_email"
+
+        assert c.post("/v1/keys", json={"email": "second@example.com"}).status_code == 200
+        limited = c.post("/v1/keys", json={"email": "third@example.com"})
+        assert limited.status_code == 429 and limited.json()["error"]["code"] == "signup_rate_limited"
+
+
+def test_admin_keys_do_not_get_trial_pages(settings, make_services):
+    svc = make_services(None)
+    svc.billing.settings = settings.model_copy(update={"free_trial_pages": 20})
+    with TestClient(create_app(svc)) as c:
+        resp = c.post("/admin/keys", json={"customer": "acme", "credits": 5}, headers=ADMIN)
+        assert resp.status_code == 200 and resp.json()["credits_pages"] == 5
