@@ -148,8 +148,22 @@ class StripeGateway:
         if not self.client:
             raise BillingError("payments_unavailable", "Stripe is not configured on this server.",
                                "Ask the operator to set STRIPE_SECRET_KEY.")
+        import stripe
+
         unit_cents = int(round(self.settings.price_per_page_usd * 100))
-        session = await asyncio.to_thread(
+        try:
+            session = await self._create_checkout_session(key_id, pages, unit_cents)
+        except stripe.StripeError as exc:
+            logger.warning("stripe checkout failed: %s", exc)
+            err = BillingError("payment_provider_error", "Stripe rejected the checkout request.",
+                               "Retry later; if it persists the operator must check STRIPE_SECRET_KEY "
+                               "(it must be a secret key, sk_..., not a publishable pk_... key).")
+            err.status_code = 502
+            raise err from exc
+        return session.url
+
+    async def _create_checkout_session(self, key_id: str, pages: int, unit_cents: int) -> Any:
+        return await asyncio.to_thread(
             self.client.v1.checkout.sessions.create,
             {
                 "mode": "payment",
@@ -163,7 +177,6 @@ class StripeGateway:
                 "metadata": {"structura_key_id": key_id, "structura_pages": str(pages)},
             },
         )
-        return session.url
 
     def construct_event(self, payload: bytes, signature: str) -> Any:
         import stripe
