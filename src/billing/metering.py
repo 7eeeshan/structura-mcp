@@ -167,7 +167,7 @@ class StripeGateway:
             self.client.v1.checkout.sessions.create,
             {
                 "mode": "payment",
-                "payment_method_types": ["card"],
+                "allowed_payment_method_types": ["card"],
                 "success_url": self.settings.stripe_credit_success_url,
                 "cancel_url": self.settings.stripe_credit_cancel_url,
                 "line_items": [{
