@@ -298,6 +298,21 @@ class ColumnMapping:
     unmapped: list[str]
     anchors: list[tuple[float, float]] | None = None  # virtual-table header geometry
 
+    def spans(self) -> dict[int, list[int]]:
+        """Columns each mapped header may read from, nearest first.
+
+        Grid tables with merged cells often add empty spacer columns, so a value can sit one or
+        two columns away from its header (e.g. header 'Item No.' at index 1, codes at index 0).
+        Each mapped header owns the columns between its neighbours; the exact index wins.
+        """
+        idxs = sorted(self.columns)
+        out: dict[int, list[int]] = {}
+        for k, h in enumerate(idxs):
+            lo = idxs[k - 1] + 1 if k else 0
+            hi = idxs[k + 1] - 1 if k + 1 < len(idxs) else self.ncols - 1
+            out[h] = sorted(range(lo, hi + 1), key=lambda c: (abs(c - h), c > h))
+        return out
+
 
 @dataclass
 class ExtractionStats:
@@ -314,6 +329,7 @@ class ExtractionStats:
     numeric_pages_without_items: list[int] = field(default_factory=list)
     unmapped_headers: list[dict[str, Any]] = field(default_factory=list)
     rejected_samples: list[dict[str, Any]] = field(default_factory=list)
+    mapped_fields: set[str] = field(default_factory=set)  # fields found in any table header
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -472,6 +488,7 @@ class RowConsumer:
         mapped = set(mapping.columns.values())
         coverage = sum(1 for f in required if f in mapped) / len(required)
         self.best_coverage = max(self.best_coverage, coverage)
+        self.stats.mapped_fields |= mapped
         self.mapping = mapping
         if mapping.unmapped:
             self.stats.unmapped_headers.append(
@@ -497,6 +514,7 @@ class RowConsumer:
                     return 0
         else:
             self.mapping = mapping
+            self.stats.mapped_fields |= set(mapping.columns.values())
         active = self.mapping
         if active is None:
             return 0
@@ -533,12 +551,15 @@ class RowConsumer:
     def _consume_row(self, row: list[Any], mapping: ColumnMapping, page: int) -> int:
         self.stats.rows_seen += 1
         cells: dict[str, Any] = {}
+        spans = mapping.spans() if mapping.anchors is None else {i: [i] for i in mapping.columns}
         for idx, fld in mapping.columns.items():
-            if fld == "_ignore" or idx >= len(row):
+            if fld == "_ignore":
                 continue
-            value = row[idx]
-            if value is not None and str(value).strip():
-                cells[fld] = re.sub(r"\s+", " ", str(value)).strip()
+            for col in spans.get(idx, [idx]):
+                value = row[col] if col < len(row) else None
+                if value is not None and str(value).strip():
+                    cells[fld] = re.sub(r"\s+", " ", str(value)).strip()
+                    break
         if not cells:
             return 0
         desc_field = DESCRIPTION_FIELD[self.schema]
@@ -573,6 +594,20 @@ class RowConsumer:
                 return 0
             if not description:
                 return 0
+            if self.schema == "boq" and cells.get("item_code") and cells.get("unit"):
+                # Unpriced tender bill or lump-sum item: a real line item with blank quantities/rates.
+                if self.pending_desc:
+                    description = " ".join([*self.pending_desc, description]).strip()
+                    self.pending_desc = []
+                item = {desc_field: description, "page": page, "item_code": cells["item_code"],
+                        "unit": normalize_unit(cells["unit"]), "qty": None, "rate": None, "amount": None}
+                if self.section:
+                    item["section"] = self.section
+                self.items.append(item)
+                self.stats.rows_parsed += 1
+                self.stats.pages_with_items.add(page)
+                self.last_row_was_item = True
+                return 1
             if self._is_heading(description) and not cells.get("unit"):
                 self.section = description.rstrip(":").strip()
                 self.pending_desc = []
@@ -682,6 +717,29 @@ def _pymupdf_tables(page: pymupdf.Page) -> list[list[list[Any]]]:
         if rows and len(rows) >= 2 and max(len(r) for r in rows) >= 2:
             tables.append(rows)
     return tables
+
+
+_STACK_TOKEN = re.compile(r"^(?:[A-Z]{0,3}[\d.,/()-]+[a-z]?|[A-Za-z.²³]{1,6})$")
+
+
+def _is_stacked(rows: list[list[Any]]) -> bool:
+    """True when a table engine merged several BoQ lines into one cell (no ruling between rows).
+
+    The tell: in one row, two or more cells hold several short codes/numbers/units, one per line
+    (e.g. item '2.02\n2.03\n2.04', qty '20\n20'). Such a table can't be split reliably, so the
+    page falls back to the word-geometry engine, which works line by line.
+    """
+    for row in rows:
+        stacked = 0
+        for cell in row:
+            if cell is None:
+                continue
+            lines = [ln.strip() for ln in str(cell).split("\n") if ln.strip()]
+            if len(lines) >= 2 and all(len(ln) <= 20 and _STACK_TOKEN.match(ln) for ln in lines):
+                stacked += 1
+        if stacked >= 2:
+            return True
+    return False
 
 
 def _pdfplumber_tables(plumber_page: Any) -> list[list[list[Any]]]:
@@ -869,7 +927,7 @@ def extract(data: bytes, schema: str, max_pages: int | None = None) -> Determini
                     stats.scanned_pages.append(page_text.number)
                     continue
                 produced = 0
-                tables = _pymupdf_tables(page)
+                tables = [t for t in _pymupdf_tables(page) if not _is_stacked(t)]
                 if tables:
                     stats.tables_found += len(tables)
                     for rows in tables:
@@ -880,7 +938,7 @@ def extract(data: bytes, schema: str, max_pages: int | None = None) -> Determini
                 if not produced:
                     if plumber is None:
                         plumber = pdfplumber.open(io.BytesIO(data))
-                    ptables = _pdfplumber_tables(plumber.pages[page_text.number - 1])
+                    ptables = [t for t in _pdfplumber_tables(plumber.pages[page_text.number - 1]) if not _is_stacked(t)]
                     stats.tables_found += len(ptables) if not tables else 0
                     for rows in ptables:
                         n = consumer.consume_table(rows, page_text.number)

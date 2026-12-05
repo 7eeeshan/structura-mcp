@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from src.billing.guardrails import Guardrails
 from src.extractors import deterministic as det
+from src.extractors import pipeline as pipeline_mod
 from src.extractors.llm_fallback import PagePayload, estimate_cost, plan_pages, to_llm_schema
 from src.extractors.pipeline import ExtractionPipeline, merge_llm, to_csv
 from src.schemas import SCHEMAS, resolve_schema, strip_computed
@@ -466,3 +467,63 @@ async def test_anthropic_adapter_wire_format_and_repair_retry(settings):
     assert bodies[0]["output_config"]["format"]["type"] == "json_schema"
     assert result.document["attributes"][0]["value"] == "150"
     assert result.usage.calls == 2 and result.usage.input_tokens == 1800
+
+
+# ---------------------------------------------------------------------------
+# Real-world layouts (found on public tender BoQs)
+# ---------------------------------------------------------------------------
+def test_merged_cell_spacer_columns_read_from_header_span():
+    """Grid tables with merged cells put values one column left of their header."""
+    stats = det.ExtractionStats()
+    consumer = det.RowConsumer("boq", stats)
+    header = [None, "Item No.", None, None, "Description of Works", None, "Unit", None, "Qty", None,
+              "Unit Rate (SDG)", None, "Amount (SDG)", None]
+    def row(**cols):
+        r = [None] * len(header)
+        for i, v in cols.items():
+            r[int(i[1:])] = v
+        return r
+
+    rows = [
+        header,
+        row(c0="2-1", c4="Excavation works for strip foundation", c6="m (linear)", c7="55"),
+        row(c0="3-1", c4="Blinding concrete 10 cm", c5="m2", c7="55", c9="12.50", c11="687.50"),
+    ]
+    assert consumer.consume_table(rows, page=1) == 2
+    first, second = consumer.items
+    assert first["item_code"] == "2-1" and first["unit"] == "m (linear)" and first["qty"] == Decimal("55")
+    assert second["item_code"] == "3-1" and second["amount"] == Decimal("687.50")
+
+
+def test_unpriced_lump_sum_items_are_kept():
+    stats = det.ExtractionStats()
+    consumer = det.RowConsumer("boq", stats)
+    rows = [["Item", "Description", "Unit", "Qty", "Rate", "Amount"],
+            ["5", "BACKFILLING WORKS", None, None, None, None],
+            ["5-1", "Supply of fill materials, compacted", "Lump sum", "-", "-", None]]
+    assert consumer.consume_table(rows, page=1) == 1
+    item = consumer.items[0]
+    assert item["item_code"] == "5-1" and item["unit"] == "LS" and item["section"] == "BACKFILLING WORKS"
+    assert item["qty"] is None and item["rate"] is None and item["amount"] is None
+    assert {"rate", "amount"} <= stats.mapped_fields
+
+
+def test_unpriced_bill_scores_on_what_it_has():
+    spec = resolve_schema("boq")
+    stats = det.ExtractionStats(page_count=1, header_coverage=1.0, rows_parsed=2,
+                                mapped_fields={"item_code", "description", "unit", "qty", "rate", "amount"})
+    model = spec.root_model.model_validate({"items": [
+        {"item_code": "1", "description": "Site setting-out", "unit": "LS", "page": 1},
+        {"item_code": "2-1", "description": "Excavation", "unit": "m", "qty": 55, "page": 1},
+    ]})
+    assert pipeline_mod.is_unpriced_bill(model, stats)
+    score, breakdown, _ = pipeline_mod.score_document(spec, model, stats)
+    assert score >= 0.95 and breakdown["completeness"] == 1.0
+
+
+def test_stacked_cells_are_detected():
+    stacked = [["S/No.", "DESCRIPTION", "UNIT", "QTY"],
+               ["3.01\n3.02", "Clear site\nExcavate oversite", "SM\nSM", "20\n20"]]
+    clean = [["S/No.", "DESCRIPTION", "UNIT", "QTY"], ["3.01", "Clear site of all\nvegetation", "SM", "20"]]
+    assert det._is_stacked(stacked)
+    assert not det._is_stacked(clean)

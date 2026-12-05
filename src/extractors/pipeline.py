@@ -94,6 +94,17 @@ def _field_present(model: BaseModel, dotted: str) -> bool:
 WEIGHTS = {"header_coverage": 0.25, "row_quality": 0.15, "arithmetic": 0.25, "totals": 0.20, "completeness": 0.15}
 
 
+LUMP_SUM_UNITS = {"LS", "SUM", "ITEM", "PS", "PC SUM", "LOT"}
+
+
+def is_unpriced_bill(model: BaseModel, stats: det.ExtractionStats | None) -> bool:
+    """True for a BoQ whose rate/amount columns exist in the header but are empty on every line."""
+    items = getattr(model, "items", None) or []
+    if not items or stats is None or not ({"rate", "amount"} & stats.mapped_fields):
+        return False
+    return all(i.rate is None and i.amount is None for i in items)
+
+
 def score_document(spec: SchemaSpec, model: BaseModel, stats: det.ExtractionStats | None) -> tuple[float, dict[str, float], list[int]]:
     """Return (score 0..1, component breakdown, pages that look weak)."""
     items = getattr(model, spec.line_items_field)
@@ -117,6 +128,22 @@ def score_document(spec: SchemaSpec, model: BaseModel, stats: det.ExtractionStat
         breakdown["row_quality"] = stats.rows_parsed / (stats.rows_parsed + stats.rows_rejected)
     else:
         breakdown["row_quality"] = 1.0
+
+    if spec.name == "boq" and is_unpriced_bill(model, stats):
+        # A tender bill issued for pricing: rate and amount columns exist but are blank on purpose.
+        # Arithmetic and totals can't be checked, so score what is there: codes, units, quantities.
+        breakdown["arithmetic"] = 1.0
+        breakdown["totals"] = 1.0
+        breakdown["completeness"] = sum(
+            1 for i in items if i.qty is not None or (i.unit or "").upper() in LUMP_SUM_UNITS
+        ) / len(items)
+        score = sum(WEIGHTS[k] * v for k, v in breakdown.items())
+        if stats:
+            missing = set(stats.scanned_pages) | set(stats.numeric_pages_without_items)
+            weak_pages |= missing
+            if missing:
+                score *= 1 - len(missing) / max(stats.page_count, 1)
+        return round(score, 4), {k: round(v, 4) for k, v in breakdown.items()}, sorted(weak_pages)
 
     checks = [(i.arithmetic_ok, i.page) for i in items]
     checkable = [(ok, p) for ok, p in checks if ok is not None]
@@ -301,6 +328,8 @@ class ExtractionPipeline:
         stats["deterministic_ms"] = round((time.perf_counter() - started) * 1000, 1)
         if result.stats.scanned_pages:
             warnings.append(f"pages without a text layer (scanned): {result.stats.scanned_pages}")
+        if spec.name == "boq" and is_unpriced_bill(model, result.stats):
+            warnings.append("unpriced bill: rate and amount columns are blank (tender BoQ issued for pricing)")
         return ParseOutcome(
             schema=spec.name, schema_version=spec.version, sha256=sha, pages=result.stats.page_count,
             method="deterministic", confidence=score, confidence_breakdown=breakdown,
