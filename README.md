@@ -248,7 +248,7 @@ Listing copy:
 | `POST /v1/parse/url` | key or proof | JSON: `schema` + `pdf_url` or `pdf_base64` |
 | `POST /v1/validate/boq` | – | Validate a BoQ document |
 | `POST /v1/compare/quotes` | – | Compare parsed quotes |
-| `POST /v1/takeoff` | per page | Measure a CAD drawing PDF: rooms, areas, lengths, symbol counts, tags, at the sheet's scale |
+| `POST /v1/takeoff` | per page | Measure a CAD drawing PDF: rooms, areas, lengths, symbol counts, tags, at the sheet's scale. Scanned drawings are read on the server with OpenCV and Tesseract (rooms, written areas, wall length, tags, scale), each room with a confidence |
 | `POST /v1/export/xlsx/takeoff` | – | Excel workbook of a takeoff |
 | `POST /v1/takeoff/overlay` | per page (free after a takeoff) | The drawing PDF with the takeoff drawn on as editable markups |
 | `POST /v1/takeoff/markups` | per page | Markups already on a drawing (Bluebeam/Acrobat): counts, lengths, areas |

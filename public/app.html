@@ -184,7 +184,8 @@ function renderTakeoff(name, result, file, key, scale) {
     const au = metric ? "m²" : "mm² on paper", lu = metric ? "m" : "mm on paper";
     return `<h3>Page ${esc(p.page)}: ${esc(p.paper)}, scale ${esc(p.scale || "not found")}${p.scale_source ? " (" + esc(p.scale_source) + ")" : ""}</h3>
       ${(p.notes || []).map(n => `<div class="warn">${esc(n)}</div>`).join("")}
-      ${miniTable("Rooms", [["name","Room"],[a,"Area " + au],[per,"Perimeter " + lu],["stated_area_m2","Area written"]], p.rooms || [])}
+      ${p.method === "scan" ? `<div class="chips"><span class="chip">Read from a scan</span></div>` : ""}
+      ${miniTable("Rooms", [["name","Room"],[a,"Area " + au],[per,"Perimeter " + lu],["stated_area_m2","Area written"], ...(p.method === "scan" ? [["confidence","Confidence"]] : [])], p.rooms || [])}
       ${miniTable("Areas by layer and colour", [["group","Group"],["shapes","Shapes"],[a,"Area " + au]], (p.areas || []).slice(0, 12))}
       ${miniTable("Lengths by layer, colour and line weight", [["group","Group"],["pieces","Pieces"],[l,"Length " + lu]], (p.lengths || []).slice(0, 12))}
       ${miniTable("Symbol counts", [["symbol","Symbol"],["count","Count"],["layer","Layer"],["colors","Colour"],["size_mm_on_paper","Size (mm)"]], p.counts || [])}

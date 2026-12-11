@@ -406,7 +406,8 @@ def takeoff_to_xlsx(result: dict[str, Any]) -> bytes:
                [{k: p.get(k) for k in ("page", "paper", "scale", "scale_source", "notes")} for p in pages]),
         _table("Rooms", taken, "Rooms", [("page", "Page", 7), ("name", "Room", 30), (a, f"Area ({au})", 14),
                                          (per, f"Perimeter ({lu})", 16), ("stated_area_m2", "Area written (m2)", 16),
-                                         ("area_matches_stated", "Matches", 10)],
+                                         ("area_matches_stated", "Matches", 10), ("confidence", "Confidence", 12),
+                                         ("source", "Read from", 12)],
                rows("rooms"), total_cols=(a,), note="Yellow rows: the measured area differs from the area written "
                                                      "in the room."),
         _table("Areas", taken, "Areas by layer and colour",

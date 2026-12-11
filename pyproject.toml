@@ -21,6 +21,7 @@ dependencies = [
     "openai>=3.63",
     "anthropic>=2.17",
     "stripe>=17.1",
+    "opencv-python-headless>=4.10",
 ]
 
 [dependency-groups]

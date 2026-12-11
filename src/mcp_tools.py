@@ -111,7 +111,9 @@ async def takeoff_drawing(
     """Measure a vector drawing: rooms (area, perimeter, check against written area), areas by
     layer/colour, lengths by layer/colour/line weight, repeated symbol counts and tag counts
     (D1, W02). Reads the scale from the title block, including '1:100 @ A1' printed on A3.
-    Billed per measured page like parse_document. Scanned drawings are reported, not measured.
+    Billed per measured page like parse_document. Scanned drawings are read on the server with
+    OpenCV and Tesseract (no paid AI): rooms, written areas, wall length estimate, tags and scale,
+    each room with a confidence.
     """
     from src.documents import decode_base64_pdf, fetch_pdf
 

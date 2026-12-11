@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import re
+import subprocess
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any
@@ -270,6 +271,7 @@ class PageTakeoff:
     rooms: list[dict[str, Any]] = field(default_factory=list)
     counts: list[dict[str, Any]] = field(default_factory=list)
     tags: list[dict[str, Any]] = field(default_factory=list)
+    method: str = "vector"
 
 
 def paper_name(w_pt: float, h_pt: float) -> str:
@@ -387,7 +389,12 @@ def _is_title_text(text: str) -> bool:
     return low in TITLE_WORDS or any(low.startswith(w + " ") for w in ("scale", "date", "drawing", "project", "rev"))
 
 
+SHORT_ROOM_NAMES = {"WC", "W.C", "W.C.", "WC.", "MEP", "IT"}
+
+
 def _is_room_name(text: str) -> bool:
+    if text.upper().strip() in SHORT_ROOM_NAMES:
+        return True
     letters = sum(ch.isalpha() for ch in text)
     if letters < 3 or len(text) > 40 or TAG.match(text) or AREA_TEXT.search(text):
         return False
@@ -534,9 +541,8 @@ def takeoff_page(page: pymupdf.Page, scale: Scale | None = None) -> PageTakeoff:
     shapes = shapes_from_page(page)
     if not shapes:
         if page.get_images():
-            result.notes.append("This page is a scanned image with no drawn lines, so it can't be measured yet.")
-        else:
-            result.notes.append("No drawn lines were found on this page.")
+            return _scanned_page(page, result, given_scale=scale)
+        result.notes.append("No drawn lines were found on this page.")
         return result
     if scale is None:
         result.notes.append("No scale was found, so sizes are in paper millimetres. Give the scale (e.g. 1:100) "
@@ -551,6 +557,46 @@ def takeoff_page(page: pymupdf.Page, scale: Scale | None = None) -> PageTakeoff:
     if scale and not result.rooms:
         result.notes.append("No rooms were found: rooms are measured when they're drawn as closed outlines "
                             "with the room name inside.")
+    return result
+
+
+def _scanned_page(page: pymupdf.Page, result: PageTakeoff, given_scale: Scale | None) -> PageTakeoff:
+    """A scanned sheet: read it with OpenCV and Tesseract on this server."""
+    from src.takeoff import raster
+
+    result.method = "scan"
+    if not raster.available():
+        result.notes.append("This page is a scanned image with no drawn lines, and scanned reading isn't "
+                            "set up on this server.")
+        return result
+    try:
+        angle = raster.skew_angle(page)
+        lines = raster.ocr(page, angle)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        result.notes.append("This page is a scanned image and its text couldn't be read.")
+        return result
+    scale = given_scale
+    if scale is None:
+        long_mm = max(page.rect.width, page.rect.height) * 25.4 / 72
+        scale, scale_notes = find_scale("\n".join(ln.text for ln in lines), long_mm)
+        result.notes = [n for n in result.notes if "scale" not in n.lower()] + scale_notes
+        if scale is not None:
+            scale.source = "scan"
+    result.scale = scale
+    result.notes.append("This page is a scanned image, so it was read from the picture. Each room has a "
+                        "confidence; check the low ones.")
+    if abs(angle) >= 0.3:
+        result.notes.append(f"The scan was turned {abs(angle):.1f}° and was straightened before reading.")
+    if scale is None:
+        result.notes.append("No scale was found, so sizes are in paper millimetres. Give the scale (e.g. 1:100) "
+                            "to get real lengths and areas.")
+    found = raster.measure(page, lines, scale.m_per_pt if scale else None, bool(scale and scale.imperial),
+                           _is_room_name, _is_title_text, AREA_TEXT, TAG, angle)
+    result.rooms, result.lengths, result.tags = found.rooms, found.lengths, found.tags
+    result.notes += found.notes
+    if not result.rooms:
+        result.notes.append("No rooms were found on the scan: rooms are found when walls enclose a space with "
+                            "its name written inside.")
     return result
 
 
@@ -571,7 +617,7 @@ def takeoff(doc: pymupdf.Document, scale: str | None = None, pages: list[int] | 
             "scale": p.scale.label if p.scale else None,
             "scale_ratio": round(p.scale.ratio, 4) if p.scale else None,
             "scale_source": p.scale.source if p.scale else None,
-            "units": ("m" if p.scale else "mm on paper"),
+            "units": ("m" if p.scale else "mm on paper"), "method": p.method,
             "notes": p.notes, "rooms": p.rooms, "areas": p.areas, "lengths": p.lengths,
             "counts": p.counts, "tags": p.tags,
         })
