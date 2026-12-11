@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StructuraMCP: upload a BoQ, quote or invoice</title>
+<meta name="robots" content="noindex">
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --line:#2a313c; --text:#e6e9ef; --muted:#9aa4b2; --accent:#f5a524; --ok:#3fb950; --err:#f85149; --warn:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:1100px; margin:0 auto; padding:32px 20px 80px; }
+  .brand { font-weight:700; color:var(--accent); text-decoration:none; }
+  h1 { font-size:26px; margin:8px 0 4px; }
+  .muted { color:var(--muted); }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-top:18px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); flex:1 1 200px; }
+  input, select { padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:#0b0e13; color:var(--text); font-size:15px; }
+  input[type=file] { padding:8px; }
+  button { padding:10px 16px; border-radius:8px; border:0; background:var(--accent); color:#111; font-weight:700; font-size:15px; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); font-weight:600; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .msg { margin-top:10px; min-height:1.4em; }
+  .err { color:var(--err); } .ok { color:var(--ok); } .warn { color:var(--warn); }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0 12px; }
+  .chip { border:1px solid var(--line); border-radius:999px; padding:3px 10px; font-size:13px; }
+  .tablewrap { overflow-x:auto; border:1px solid var(--line); border-radius:8px; }
+  table { border-collapse:collapse; width:100%; font-size:13.5px; }
+  th, td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  th { background:#0b0e13; position:sticky; top:0; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  tr.bad td { background:rgba(248,81,73,.12); }
+  td.best { color:var(--ok); font-weight:700; }
+  h2 { font-size:18px; margin:0 0 4px; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+</style>
+</head>
+<body>
+<main>
+  <a class="brand" href="/">StructuraMCP</a>
+  <h1>Turn construction PDFs into Excel</h1>
+  <p class="muted">Upload a Bill of Quantities, supplier quotes or invoices. You get every line item as a table, with qty &times; rate checks and total checks, ready to open in Excel. Works with R.O./Bz. columns and 3-decimal amounts.</p>
+
+  <div class="panel">
+    <div class="row">
+      <label>Your access key
+        <input id="key" type="password" autocomplete="off" placeholder="sk_struct_...">
+      </label>
+      <label>Document type
+        <select id="schema">
+          <option value="boq">Bill of Quantities</option>
+          <option value="quote">Supplier quotation</option>
+          <option value="invoice">Invoice / tax invoice</option>
+          <option value="spec_sheet">Technical data sheet</option>
+        </select>
+      </label>
+      <label>PDF files (one or more)
+        <input id="files" type="file" accept="application/pdf,.pdf" multiple>
+      </label>
+      <button id="go">Read PDFs</button>
+    </div>
+    <div id="msg" class="msg muted">Each page read uses one page from your balance. The same file again within 24 hours is free.</div>
+  </div>
+
+  <div id="compare" class="panel" style="display:none">
+    <h2>Compare supplier quotes</h2>
+    <p class="muted">Lines up the quotes you just read and marks the cheapest unit price on each line.</p>
+    <div class="actions"><button id="cmp" class="ghost">Compare quotes</button><button id="cmpcsv" class="ghost" style="display:none">Download comparison (Excel)</button></div>
+    <div id="cmpout"></div>
+  </div>
+
+  <div id="results"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const keyInput = $("key");
+keyInput.value = localStorage.getItem("structura_key") || "";
+keyInput.addEventListener("change", () => localStorage.setItem("structura_key", keyInput.value.trim()));
+
+const parsed = [];        // {name, schema, result}
+const columnsCache = {};
+let lastComparison = null;
+
+const LABELS = { item_code:"Item", description:"Description", name:"Property", value:"Value", unit:"Unit", qty:"Qty",
+  rate:"Rate", amount:"Amount", unit_price:"Unit price", net_amount:"Amount", vat_rate:"VAT %", hs_code:"HS code",
+  country_of_origin:"Origin", brand_model:"Brand / model", lead_time_days:"Lead time (days)", section:"Section",
+  page:"Page", arithmetic_ok:"Qty × rate OK" };
+const NUMERIC = new Set(["qty","rate","amount","unit_price","net_amount","vat_rate","lead_time_days","page"]);
+const ITEMS = { boq:"items", quote:"items", invoice:"line_items", spec_sheet:"attributes" };
+
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmt(v) { if (v === null || v === undefined || v === "") return ""; if (v === true) return "yes"; if (v === false) return "NO"; return String(v); }
+function setMsg(text, cls) { const m = $("msg"); m.textContent = text; m.className = "msg " + (cls || "muted"); }
+
+async function columns(schema) {
+  if (!columnsCache[schema]) {
+    const r = await fetch("/v1/schemas/" + schema);
+    columnsCache[schema] = (await r.json()).csv_columns;
+  }
+  return columnsCache[schema];
+}
+
+function csvCell(v) { const s = fmt(v === false ? "false" : v === true ? "true" : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function download(name, text, type) {
+  const bom = type.startsWith("text/csv") ? "\uFEFF" : "";  // BOM so Excel opens Arabic and symbols correctly
+  const blob = new Blob([bom + text], { type });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function baseName(name) { return name.replace(/\.pdf$/i, ""); }
+
+async function readOne(file, schema, key) {
+  const body = new FormData();
+  body.append("file", file); body.append("schema", schema); body.append("output_format", "json");
+  const r = await fetch("/v1/parse", { method:"POST", headers:{ "Authorization":"Bearer " + key }, body });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = data.error || data;
+    if (r.status === 402) throw new Error("No pages left on this key (" + (e.pages_required || "?") + " needed). Ask us to top up your balance.");
+    if (r.status === 401 || r.status === 403) throw new Error("This access key wasn't accepted. Check it and try again.");
+    throw new Error((e.message || "The server couldn't read this file.") + (e.hint ? " " + e.hint : ""));
+  }
+  return data;
+}
+
+async function render(entry) {
+  const { name, schema, result } = entry;
+  const doc = result.document || {};
+  const items = doc[ITEMS[schema]] || [];
+  const cols = (await columns(schema)).filter(c => items.some(i => i[c] !== null && i[c] !== undefined && i[c] !== ""));
+  const bad = items.filter(i => i.arithmetic_ok === false).length;
+  const cur = doc.currency ? " " + doc.currency : "";
+  const totals = [];
+  for (const [k, label] of [["stated_total","Stated total"],["computed_total","Sum of lines"],["subtotal","Subtotal"],["vat_total","VAT"],["total","Total"]]) {
+    if (doc[k] !== undefined && doc[k] !== null) totals.push(`<span class="chip">${label}: ${esc(doc[k])}${esc(cur)}</span>`);
+  }
+  const reconcile = doc.totals_reconcile === true ? '<span class="chip ok">Totals match</span>'
+    : doc.totals_reconcile === false ? '<span class="chip err">Totals do NOT match</span>' : "";
+  const card = document.createElement("div");
+  card.className = "panel";
+  card.innerHTML = `
+    <h2>${esc(name)}</h2>
+    <div class="chips">
+      <span class="chip">${items.length} lines</span>
+      <span class="chip">${esc(result.pages)} pages</span>
+      <span class="chip ${result.needs_review ? "warn" : "ok"}">${result.needs_review ? "Please check" : "Read with confidence"} (${Math.round((result.confidence || 0) * 100)}%)</span>
+      ${bad ? `<span class="chip err">${bad} lines where qty × rate ≠ amount</span>` : ""}
+      ${reconcile}${totals.join("")}
+      ${result.billing && result.billing.credit_balance_pages !== undefined ? `<span class="chip muted">Pages left: ${esc(result.billing.credit_balance_pages)}</span>` : ""}
+    </div>
+    ${(result.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join("")}
+    <div class="actions"><button class="ghost" data-k="csv">Download Excel (CSV)</button><button class="ghost" data-k="json">Download JSON</button></div>
+    <div class="tablewrap"><table><thead><tr>${cols.map(c => `<th>${esc(LABELS[c] || c)}</th>`).join("")}</tr></thead>
+    <tbody>${items.map(i => `<tr class="${i.arithmetic_ok === false ? "bad" : ""}">${cols.map(c => `<td class="${NUMERIC.has(c) ? "num" : ""}">${esc(fmt(i[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  card.querySelector('[data-k="csv"]').onclick = async () => {
+    const all = await columns(schema);
+    const lines = [all.map(c => csvCell(LABELS[c] || c)).join(",")].concat(items.map(i => all.map(c => csvCell(i[c])).join(",")));
+    download(baseName(name) + ".csv", lines.join("\r\n"), "text/csv;charset=utf-8");
+  };
+  card.querySelector('[data-k="json"]').onclick = () => download(baseName(name) + ".json", JSON.stringify(result, null, 2), "application/json");
+  $("results").prepend(card);
+}
+
+$("go").onclick = async () => {
+  const key = keyInput.value.trim();
+  const files = [...$("files").files];
+  const schema = $("schema").value;
+  if (!key) return setMsg("Enter your access key first.", "err");
+  if (!files.length) return setMsg("Choose at least one PDF.", "err");
+  localStorage.setItem("structura_key", key);
+  $("go").disabled = true;
+  let done = 0;
+  for (const file of files) {
+    setMsg(`Reading ${file.name} (${done + 1} of ${files.length})...`);
+    try {
+      const result = await readOne(file, schema, key);
+      const entry = { name: file.name, schema, result };
+      parsed.push(entry);
+      await render(entry);
+      done++;
+    } catch (e) {
+      setMsg(`${file.name}: ${e.message}`, "err");
+      $("go").disabled = false;
+      return;
+    }
+  }
+  setMsg(`Done: ${done} file${done === 1 ? "" : "s"} read.`, "ok");
+  $("go").disabled = false;
+  $("compare").style.display = parsed.filter(p => p.schema === "quote").length >= 2 ? "" : "none";
+};
+
+$("cmp").onclick = async () => {
+  const quotes = parsed.filter(p => p.schema === "quote").map((p, i) => {
+    const d = { ...p.result.document };
+    d.supplier = { ...(d.supplier || {}) };
+    if (!d.supplier.name) d.supplier.name = baseName(p.name);
+    return d;
+  });
+  const r = await fetch("/v1/compare/quotes", { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify(quotes) });
+  const data = await r.json();
+  if (!r.ok) { $("cmpout").innerHTML = `<div class="err">${esc((data.error || data).message || "Comparison failed.")}</div>`; return; }
+  lastComparison = data;
+  const suppliers = Object.keys(data.supplier_totals);
+  $("cmpout").innerHTML = `
+    ${data.currency_mismatch ? '<div class="warn">The quotes are in different currencies; convert before comparing totals.</div>' : ""}
+    <div class="chips">${suppliers.map(s => `<span class="chip ${s === data.cheapest_supplier ? "ok" : ""}">${esc(s)}: ${esc(data.supplier_totals[s] ?? "no total")}</span>`).join("")}</div>
+    <div class="tablewrap"><table><thead><tr><th>Item</th><th>Description</th>${suppliers.map(s => `<th>${esc(s)}</th>`).join("")}<th>Cheapest</th></tr></thead><tbody>
+    ${data.rows.map(row => `<tr><td>${esc(row.key)}</td><td>${esc(row.description)}</td>${suppliers.map(s => {
+        const o = row.offers.find(x => x.supplier === s);
+        return `<td class="num ${row.best_supplier === s ? "best" : ""}">${esc(o ? fmt(o.unit_price) : "")}</td>`;
+      }).join("")}<td>${esc(row.best_supplier || "")}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  $("cmpcsv").style.display = "";
+};
+
+$("cmpcsv").onclick = () => {
+  if (!lastComparison) return;
+  const suppliers = Object.keys(lastComparison.supplier_totals);
+  const lines = [["Item","Description",...suppliers.map(s => s + " unit price"),"Cheapest"].map(csvCell).join(",")];
+  for (const row of lastComparison.rows) {
+    lines.push([row.key, row.description, ...suppliers.map(s => { const o = row.offers.find(x => x.supplier === s); return o ? o.unit_price : ""; }), row.best_supplier || ""].map(csvCell).join(","));
+  }
+  lines.push(["", "Total", ...suppliers.map(s => lastComparison.supplier_totals[s] ?? ""), lastComparison.cheapest_supplier || ""].map(csvCell).join(","));
+  download("quote-comparison.csv", lines.join("\r\n"), "text/csv;charset=utf-8");
+};
+</script>
+</body>
+</html>

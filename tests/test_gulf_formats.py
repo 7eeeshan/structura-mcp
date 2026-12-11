@@ -159,3 +159,32 @@ def test_gulf_currency_notation(text: str, code: str) -> None:
 def test_rate_only_is_still_not_a_currency() -> None:
     assert det.parse_number("RO") is None  # "rate only" in a rate column
     assert det.currency_from_text("Item 4.2 RO") is None
+
+
+def test_upload_page_and_invoice_billing_flow(services) -> None:
+    """The browser page loads, and a key created after a bank transfer can read an Omani BoQ."""
+    from fastapi.testclient import TestClient
+
+    from src.main import create_app
+
+    with TestClient(create_app(services)) as client:
+        page = client.get("/app")
+        assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+        assert "/v1/parse" in page.text and "Download Excel" in page.text
+
+        # Customer paid by bank transfer: admin issues a prepaid key, then tops it up.
+        admin = {"X-Admin-Token": "admin-secret"}
+        key = client.post("/admin/keys", json={"customer": "dhofar-contracting", "plan": "prepaid", "credits": 1},
+                          headers=admin).json()
+        topped = client.post(f"/admin/keys/{key['key_id']}/credits", params={"pages": 99}, headers=admin).json()
+        assert topped["credit_balance_pages"] == 100
+
+        resp = client.post("/v1/parse", headers={"Authorization": f"Bearer {key['api_key']}"},
+                           files={"file": ("boq.pdf", omani_boq("split"), "application/pdf")},
+                           data={"schema": "boq", "output_format": "json"})
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["document"]["currency"] == "OMR"
+        assert body["document"]["totals_reconcile"] is True
+        assert body["needs_review"] is False
+        assert body["billing"]["credit_balance_pages"] == 99

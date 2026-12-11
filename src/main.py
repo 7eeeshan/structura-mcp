@@ -209,6 +209,11 @@ def create_app(services: Services | None = None) -> FastAPI:
             "pricing": {"usd_per_page": get_services().settings.price_per_page_usd},
         }
 
+    @app.get("/app", response_class=HTMLResponse, include_in_schema=False)
+    async def upload_app() -> HTMLResponse:
+        # Browser upload page for contractors and QS teams: PDF in, table and Excel CSV out.
+        return HTMLResponse(_render_public("app.html"))
+
     @app.get("/llms.txt", response_class=PlainTextResponse, tags=["discovery"])
     async def llms_txt() -> str:
         return _render_public("llms.txt")
