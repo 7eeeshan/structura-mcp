@@ -15,6 +15,7 @@ from src.errors import AgentError, schema_suggestion
 from src.extractors.deterministic import ExtractionError, open_pdf, sha256_bytes
 from src.extractors.llm_fallback import StructuredLLM, build_llm
 from src.extractors.pipeline import ExtractionPipeline, to_csv
+from src.quality import line_checks
 from src.schemas import resolve_schema
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,7 @@ async def run_parse(services: Services, pdf: bytes, schema: str, account: Accoun
         "cache_hit": outcome.cache_hit,
         "warnings": outcome.warnings,
         "region": outcome.region,
+        "line_checks": line_checks(outcome.schema_name, outcome.document, outcome.llm_pages),
         "billing": {
             "pages_charged": 0 if charge.free else charge.pages,
             "amount_usd": 0.0 if charge.free else charge.amount_usd,

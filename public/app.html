@@ -12,7 +12,7 @@
   main { max-width:1100px; margin:0 auto; padding:32px 20px 80px; }
   .brand { font-weight:700; color:var(--accent); text-decoration:none; }
   h1 { font-size:26px; margin:8px 0 4px; }
-  .muted { color:var(--muted); }
+  .muted { color:var(--muted); } .small { font-size:12px; margin:6px 0; }
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-top:18px; }
   .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
   label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); flex:1 1 200px; }
@@ -31,6 +31,10 @@
   th { background:#0b0e13; position:sticky; top:0; }
   td.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
   tr.bad td { background:rgba(248,81,73,.12); }
+  tr.doubt td { background:rgba(210,153,34,.12); }
+  td[contenteditable]:focus { outline:2px solid var(--accent, #2f81f7); background:rgba(47,129,247,.08); }
+  td.edited { box-shadow: inset 0 -2px 0 var(--ok); }
+  td.conf { cursor:help; white-space:nowrap; }
   td.best { color:var(--ok); font-weight:700; }
   h2 { font-size:18px; margin:0 0 4px; }
   h3 { font-size:15px; margin:18px 0 6px; }
@@ -234,6 +238,11 @@ async function render(entry) {
   if (rg.measurement_system) regionChips.push(`<span class="chip muted">${esc(rg.measurement_system)} units</span>`);
   if (rg.tax && rg.tax.implied_rate !== undefined) regionChips.push(`<span class="chip muted">${esc(rg.tax.name || "Tax")} ${esc(rg.tax.implied_rate)}%</span>`);
   for (const st of rg.measurement_standards || []) regionChips.push(`<span class="chip muted" title="${esc(st.name)}">${esc(st.code)}</span>`);
+  const checks = (result.line_checks && result.line_checks.lines) || [];
+  const confOf = (i) => (checks[i] ? checks[i].confidence : null);
+  const why = (i) => (checks[i] && checks[i].reasons.length ? checks[i].reasons.join(" ") : "Looks right.");
+  const toCheck = checks.filter(c => c.confidence < 0.8).length;
+  entry.changes = entry.changes || [];
   const card = document.createElement("div");
   card.className = "panel";
   card.innerHTML = `
@@ -243,13 +252,70 @@ async function render(entry) {
       <span class="chip">${esc(result.pages)} pages</span>
       <span class="chip ${result.needs_review ? "warn" : "ok"}">${result.needs_review ? "Please check" : "Read with confidence"} (${Math.round((result.confidence || 0) * 100)}%)</span>
       ${bad ? `<span class="chip err">${bad} lines where qty × rate ≠ amount</span>` : ""}
+      ${checks.length ? `<span class="chip ${toCheck ? "warn" : "ok"}" data-k="tocheck">${toCheck ? toCheck + " lines to check" : "Every line looks right"}</span>` : ""}
       ${reconcile}${totals.join("")}${regionChips.join("")}
       ${result.billing && result.billing.credit_balance_pages !== undefined ? `<span class="chip muted">Pages left: ${esc(result.billing.credit_balance_pages)}</span>` : ""}
     </div>
     ${(result.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join("")}
-    <div class="actions"><button data-k="xlsx">Download Excel</button><button class="ghost" data-k="csv">Download CSV</button><button class="ghost" data-k="json">Download JSON</button></div>
-    <div class="tablewrap"><table><thead><tr>${cols.map(c => `<th>${esc(LABELS[c] || c)}</th>`).join("")}</tr></thead>
-    <tbody>${items.map(i => `<tr class="${i.arithmetic_ok === false ? "bad" : ""}">${cols.map(c => `<td class="${NUMERIC.has(c) ? "num" : ""}">${esc(fmt(i[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    <div class="actions"><button data-k="xlsx">Download Excel</button><button class="ghost" data-k="csv">Download CSV</button><button class="ghost" data-k="json">Download JSON</button>
+      ${toCheck ? `<button class="ghost" data-k="filter">Show only lines to check</button>` : ""}
+      <button data-k="save" style="display:none">Save corrections</button></div>
+    <div class="muted small">Click any cell to correct it. Totals and checks update, and your downloads include the corrections.</div>
+    <div class="tablewrap"><table><thead><tr>${checks.length ? "<th>Check</th>" : ""}${cols.map(c => `<th>${esc(LABELS[c] || c)}</th>`).join("")}</tr></thead>
+    <tbody>${items.map((i, n) => `<tr data-i="${n}" class="${i.arithmetic_ok === false ? "bad" : (confOf(n) !== null && confOf(n) < 0.8 ? "doubt" : "")}">${checks.length ? `<td class="conf" title="${esc(why(n))}">${confOf(n) === null ? "" : Math.round(confOf(n) * 100) + "%"}</td>` : ""}${cols.map(c => `<td data-c="${c}" contenteditable="plaintext-only" spellcheck="false" class="${NUMERIC.has(c) ? "num" : ""}">${esc(fmt(i[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const saveBtn = card.querySelector('[data-k="save"]');
+  const recheck = async () => {
+    const r = await fetch("/v1/checks", { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify({ schema, document: result.document }) });
+    if (!r.ok) return;
+    const fresh = await r.json();
+    result.line_checks = fresh;
+    fresh.lines.forEach((c, n) => {
+      const row = card.querySelector(`tr[data-i="${n}"]`); if (!row) return;
+      const cell = row.querySelector("td.conf"); if (cell) { cell.textContent = Math.round(c.confidence * 100) + "%"; cell.title = c.reasons.join(" ") || "Looks right."; }
+      row.className = c.reasons.some(x => x.startsWith("Quantity ×")) ? "bad" : (c.confidence < 0.8 ? "doubt" : "");
+    });
+    const chip = card.querySelector('[data-k="tocheck"]');
+    if (chip) { chip.textContent = fresh.lines_to_check ? fresh.lines_to_check + " lines to check" : "Every line looks right"; chip.className = "chip " + (fresh.lines_to_check ? "warn" : "ok"); }
+  };
+  card.querySelectorAll("td[data-c]").forEach(td => {
+    td.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); td.blur(); } });
+    td.addEventListener("blur", async () => {
+      const n = +td.parentElement.dataset.i, c = td.dataset.c, item = items[n];
+      const text = td.textContent.trim();
+      const before = item[c] === undefined ? null : item[c];
+      let after = text === "" ? null : text;
+      if (after !== null && NUMERIC.has(c)) {
+        const num = Number(after.replace(/[\s,]/g, ""));
+        if (!Number.isFinite(num)) { td.textContent = fmt(before); setMsg(`${name}: '${text}' isn't a number.`, "err"); return; }
+        after = num;
+      }
+      if (String(after ?? "") === String(before ?? "")) return;
+      item[c] = after;
+      td.classList.add("edited");
+      entry.changes.push({ index: n, field: c, before, after });
+      saveBtn.style.display = "";
+      saveBtn.textContent = `Save ${entry.changes.length} correction${entry.changes.length > 1 ? "s" : ""}`;
+      await recheck();
+    });
+  });
+  saveBtn.onclick = async () => {
+    try {
+      const r = await fetch("/v1/corrections", { method:"POST", headers:{ "content-type":"application/json", "Authorization":"Bearer " + keyInput.value.trim() },
+        body: JSON.stringify({ schema, sha256: result.sha256, changes: entry.changes.map(x => ({ ...x, before: x.before ?? null, after: x.after ?? null })) }) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw failure(r, data);
+      entry.changes = [];
+      saveBtn.style.display = "none";
+      setMsg(`${name}: corrections saved. Thank you, they help the reader improve.`, "ok");
+    } catch (e) { setMsg(`${name}: ${e.message}`, "err"); }
+  };
+  const filterBtn = card.querySelector('[data-k="filter"]');
+  if (filterBtn) filterBtn.onclick = () => {
+    const only = filterBtn.dataset.on !== "1";
+    filterBtn.dataset.on = only ? "1" : "";
+    filterBtn.textContent = only ? "Show all lines" : "Show only lines to check";
+    card.querySelectorAll("tr[data-i]").forEach(row => { row.style.display = only && !/bad|doubt/.test(row.className) ? "none" : ""; });
+  };
   card.querySelector('[data-k="xlsx"]').onclick = async () => {
     try { await downloadXlsx("/v1/export/xlsx", { schema, document: result.document }, baseName(name) + ".xlsx"); }
     catch (e) { setMsg(`${name}: ${e.message}`, "err"); }

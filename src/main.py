@@ -110,9 +110,28 @@ class ParseByReference(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+def _clip(value: Any) -> Any:
+    return value[:500] if isinstance(value, str) else value
+
+
 class ExportRequest(BaseModel):
     schema_name: str = Field(..., alias="schema", description="boq | invoice | quote | spec_sheet")
     document: dict[str, Any] = Field(..., description="The 'document' object returned by /v1/parse")
+
+    model_config = {"populate_by_name": True}
+
+
+class Correction(BaseModel):
+    index: int = Field(..., ge=0, le=100_000, description="Line number in the document's line list, from 0")
+    field: str = Field(..., max_length=40, pattern=r"^[a-z_]+$", description="e.g. qty, rate, description")
+    before: str | float | int | None = Field(None, description="The value as read")
+    after: str | float | int | None = Field(None, description="The value the person entered")
+
+
+class CorrectionsRequest(BaseModel):
+    schema_name: str = Field(..., alias="schema")
+    sha256: str | None = Field(None, max_length=64, description="The parse result's sha256, to tie corrections to it")
+    changes: list[Correction] = Field(..., min_length=1, max_length=500)
 
     model_config = {"populate_by_name": True}
 
@@ -473,6 +492,29 @@ def create_app(services: Services | None = None) -> FastAPI:
             raise AgentError("invalid_api_key", "An API key is required for this endpoint.",
                              "Send 'Authorization: Bearer sk_struct_...'.", status=401)
         return await svc.billing.resolve_account(api_key, None)
+
+    @app.post("/v1/checks", tags=["export"], summary="Line-by-line confidence for a (corrected) document (free)")
+    async def recheck(body: ExportRequest) -> dict[str, Any]:
+        from src.quality import line_checks
+
+        if resolve_schema(body.schema_name) is None:
+            raise AgentError("unsupported_schema", f"Unknown schema '{body.schema_name}'.",
+                             "Use boq, invoice, quote or spec_sheet.")
+        return line_checks(body.schema_name, body.document)
+
+    @app.post("/v1/corrections", tags=["export"], summary="Save the corrections a person made to a parse (free)")
+    async def corrections(body: CorrectionsRequest, account: Account = Depends(keyed_account),
+                          svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        from src.quality import save_corrections
+
+        spec = resolve_schema(body.schema_name)
+        if spec is None:
+            raise AgentError("unsupported_schema", f"Unknown schema '{body.schema_name}'.",
+                             "Use boq, invoice, quote or spec_sheet.")
+        changes = [{**c.model_dump(), "before": _clip(c.before), "after": _clip(c.after)} for c in body.changes]
+        saved = await save_corrections(svc.redis, account.key_id, spec.name, body.sha256, changes)
+        return {"saved": saved, "kept_days": 90,
+                "note": "Thanks. Corrections are kept with your account and used to improve the reader."}
 
     @app.post("/v1/keys", tags=["billing"], summary="Get a free API key with trial pages (one per email)")
     async def signup(body: SignupRequest, request: Request, svc: Services = Depends(services_dep)) -> dict[str, Any]:
