@@ -48,7 +48,7 @@ from src.schemas import SchemaSpec, resolve_schema, strip_computed
 
 logger = logging.getLogger(__name__)
 
-PIPELINE_VERSION = "2026.12.2"
+PIPELINE_VERSION = "2026.12.3"
 PREFIX = "structura:"
 LOCK_TTL_S = 300
 LOCK_WAIT_S = 90.0

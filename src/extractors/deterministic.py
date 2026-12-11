@@ -56,7 +56,7 @@ HEADER_SYNONYMS: dict[str, dict[str, tuple[str, ...]]] = {
         "amount": ("amount", "total", "total amount", "extended amount", "sum", "cost", "total cost", "value", "line total", "extension", "extn"),
     },
     "invoice": {
-        "item_code": ("item", "item no", "item code", "sku", "part no", "part number", "code", "article", "article no", "product code", "ref"),
+        "item_code": ("item", "item no", "item code", "sku", "part no", "part number", "code", "article", "article no", "product code", "ref", "s no", "sr no", "sl no", "serial no"),
         "description": ("description", "item description", "goods", "description of goods", "product", "particulars", "details", "service"),
         "hs_code": ("hs code", "hs", "hts", "tariff code", "commodity code", "hs no"),
         "country_of_origin": ("origin", "country of origin", "coo", "made in"),
@@ -68,7 +68,7 @@ HEADER_SYNONYMS: dict[str, dict[str, tuple[str, ...]]] = {
         "_ignore": ("vat amount", "tax amount", "gst amount", "gross amount", "amount incl vat", "total incl vat"),
     },
     "quote": {
-        "item_code": ("item", "item no", "item code", "sku", "part no", "code", "ref", "line"),
+        "item_code": ("item", "item no", "item code", "sku", "part no", "code", "ref", "line", "s no", "sr no", "sl no", "serial no"),
         "description": ("description", "item description", "product", "particulars", "details", "material", "scope"),
         "brand_model": ("brand", "make", "model", "brand model", "make model", "manufacturer", "offered brand"),
         "unit": ("unit", "uom", "units"),
@@ -124,8 +124,26 @@ CURRENCY_CODES = (
     "CAD", "NZD", "CHF", "SGD", "HKD", "JPY", "CNY", "EGP", "MYR", "PKR", "TRY", "SEK", "NOK", "DKK", "PLN",
 )
 CURRENCY_SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP", "₹": "INR", "¥": "JPY", "₦": "NGN"}
+# Local ways Gulf documents write their currency ("Rate (R.O.)", "Rial Omani", "Dhs", "K.D."...).
+GULF_CURRENCY_PATTERNS = (
+    (re.compile(r"(?<![A-Za-z])R\.\s?O\.?(?![A-Za-z])|\(\s*RO\s*\)|\bRial[s]?\s+Omani\b|\bOmani\s+Rial[s]?\b|\bBai[sz]a[s]?\b"), "OMR"),
+    (re.compile(r"\bDhs?\.?(?=[\s)\d]|$)|\bUAE\s+Dirham[s]?\b"), "AED"),
+    (re.compile(r"\bSaudi\s+Riyal[s]?\b|\bHalala[s]?\b"), "SAR"),
+    (re.compile(r"\bQatar[i]?\s+Riyal[s]?\b"), "QAR"),
+    (re.compile(r"(?<![A-Za-z])K\.\s?D\.?(?![A-Za-z])|\bKuwaiti\s+Dinar[s]?\b"), "KWD"),
+    (re.compile(r"(?<![A-Za-z])B\.\s?D\.?(?![A-Za-z])|\bBahraini\s+Dinar[s]?\b"), "BHD"),
+)
+# Sub-unit columns used in Gulf bills: "Rate R.O. | Bz." means 2 | 750 = 2.750.
+SUBUNIT_HEADER = re.compile(r"^(?:bz|bzs|baiza|baizas|baisa|baisas|fils|halala|halalas|hls)$")
+SUBUNIT_PARENTS = ("rate", "amount", "unit_price", "net_amount")
 _CURRENCY_STRIP = re.compile(r"(?i)\b(?:" + "|".join(CURRENCY_CODES) + r")\b|[$€£₹¥₦]")
 _EMPTY_NUMERIC = {"", "-", "–", "—", "n/a", "na", "nil", "incl", "incl.", "included", "rate only", "ro", "tbc", "tba", "by others", "excluded", "excl", "excl."}
+
+
+def _is_currency_label(text: str) -> bool:
+    """A cell that is only a currency label, e.g. 'R.O.', '(AED)', 'USD'."""
+    stripped = re.sub(r"[\s().]", "", text)
+    return bool(stripped) and len(stripped) <= 4 and not re.search(r"\d", stripped) and currency_from_text(text) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -226,6 +244,7 @@ def normalize_header(text: Any) -> str:
     t = str(text).lower().replace("\n", " ")
     t = re.sub(r"\((?:in\s+)?(?:" + "|".join(c.lower() for c in CURRENCY_CODES) + r"|[$€£₹])\)", "", t)
     t = re.sub(r"\b(?:" + "|".join(c.lower() for c in CURRENCY_CODES) + r")\b", "", t)
+    t = re.sub(r"(?<![a-z])(?:r\.\s?o\.?|k\.\s?d\.?|b\.\s?d\.?)(?![a-z])|\(\s*(?:ro|dhs?)\s*\)", " ", t)
     t = re.sub(r"[^a-z0-9% ]+", " ", t)
     return re.sub(r"\s+", " ", t).strip()
 
@@ -238,6 +257,10 @@ def currency_from_text(text: str) -> str | None:
             counts[code] = n
     for symbol, code in CURRENCY_SYMBOLS.items():
         n = text.count(symbol)
+        if n:
+            counts[code] = counts.get(code, 0) + n
+    for pattern, code in GULF_CURRENCY_PATTERNS:
+        n = len(pattern.findall(text))
         if n:
             counts[code] = counts.get(code, 0) + n
     return max(counts, key=counts.__getitem__) if counts else None
@@ -297,6 +320,7 @@ class ColumnMapping:
     header_texts: list[str]
     unmapped: list[str]
     anchors: list[tuple[float, float]] | None = None  # virtual-table header geometry
+    subunits: dict[int, tuple[str, int]] = field(default_factory=dict)  # column -> (parent field, divisor)
 
     def spans(self) -> dict[int, list[int]]:
         """Columns each mapped header may read from, nearest first.
@@ -305,7 +329,7 @@ class ColumnMapping:
         two columns away from its header (e.g. header 'Item No.' at index 1, codes at index 0).
         Each mapped header owns the columns between its neighbours; the exact index wins.
         """
-        idxs = sorted(self.columns)
+        idxs = sorted(set(self.columns) | set(self.subunits))
         out: dict[int, list[int]] = {}
         for k, h in enumerate(idxs):
             lo = idxs[k - 1] + 1 if k else 0
@@ -464,6 +488,8 @@ class RowConsumer:
         for idx, cell in enumerate(row):
             if cell is None or not str(cell).strip():
                 continue
+            if SUBUNIT_HEADER.match(normalize_header(cell)):
+                continue
             fld = self.matcher.match(cell)
             if fld and fld not in columns.values():
                 columns[idx] = fld
@@ -481,7 +507,58 @@ class RowConsumer:
             code = currency_from_text(str(cell or ""))
             if code:
                 self.header_currency = code
-        return ColumnMapping(columns=columns, ncols=len(row), header_texts=[str(c or "") for c in row], unmapped=unmapped)
+        mapping = ColumnMapping(columns=columns, ncols=len(row), header_texts=[str(c or "") for c in row], unmapped=unmapped)
+        self.attach_subunits(mapping, row)
+        return mapping
+
+    def attach_subunits(self, mapping: ColumnMapping, row: list[Any]) -> bool:
+        """Link 'Bz.' / 'Fils' / 'Halala' columns to the money column on their left.
+
+        Works for the header row itself and for a second header row under merged 'Rate' /
+        'Amount' cells (e.g. 'R.O. | Bz. | R.O. | Bz.'). Returns True when any was found.
+        """
+        found = False
+        for idx, cell in enumerate(row):
+            word = normalize_header(cell)
+            if not SUBUNIT_HEADER.match(word):
+                continue
+            parent_idx = max((i for i, f in mapping.columns.items() if i < idx and f in SUBUNIT_PARENTS), default=None)
+            if parent_idx is None:
+                continue
+            divisor = 100 if word.startswith("hal") or word == "hls" or (word == "fils" and self.header_currency == "AED") else 1000
+            mapping.subunits[idx] = (mapping.columns[parent_idx], divisor)
+            found = True
+        return found
+
+    def _merge_subunits(self, cells: dict[str, Any], row: list[Any], mapping: ColumnMapping) -> None:
+        if not mapping.subunits:
+            return
+        # In a grid, the main-unit value may have been read from the sub-unit column (spans):
+        # re-read each parent strictly left of its sub-unit column.
+        for sub_idx, (parent, divisor) in mapping.subunits.items():
+            parent_idx = next((i for i, f in mapping.columns.items() if f == parent), None)
+            if parent_idx is None:
+                continue
+            def filled(c: int) -> bool:
+                return c < len(row) and row[c] is not None and bool(str(row[c]).strip())
+
+            # Text-aligned tables can shift right-aligned values one column right of their header.
+            main = next((row[c] for c in range(sub_idx - 1, parent_idx - 1, -1) if filled(c)), None)
+            owned = sorted(set(mapping.columns) | set(mapping.subunits))
+            next_owned = next((c for c in owned if c > sub_idx), mapping.ncols)
+            sub = next((row[c] for c in range(sub_idx, next_owned) if filled(c)), None)
+            sub_text = re.sub(r"\s+", "", str(sub)) if sub is not None else ""
+            main_value = self.num(main) if main is not None else None
+            if main_value is None and sub_text.isdigit():
+                main_value = Decimal(0)
+            if main_value is None:
+                continue
+            if sub_text.isdigit() and len(sub_text) <= len(str(divisor)) - 1 and main_value == main_value.to_integral_value():
+                sign = -1 if main_value < 0 else 1
+                value = main_value + sign * Decimal(int(sub_text)) / divisor
+                cells[parent] = str(value.quantize(Decimal(1) / divisor))
+            elif main is not None:
+                cells[parent] = re.sub(r"\s+", " ", str(main)).strip()
 
     def _register_mapping(self, mapping: ColumnMapping, page: int) -> None:
         required = REQUIRED_COLUMNS[self.schema]
@@ -507,6 +584,8 @@ class RowConsumer:
                     self._register_mapping(found, page)
                     self._attach_unmapped_samples(rows[i + 1: i + 9], found)
                     start = i + 1
+                    if i + 1 < len(rows):
+                        self.attach_subunits(found, rows[i + 1])
                     break
             else:
                 if self.mapping is None or not rows or self.mapping.ncols != max(len(r) for r in rows):
@@ -521,6 +600,12 @@ class RowConsumer:
         for row in rows[start:]:
             if self.detect_header(row):  # repeated header on continuation page
                 continue
+            if active.subunits:
+                # 'R.O. | Bz.' sub-header labels; text-aligned tables may share the row with a heading.
+                row = [None if c is not None and str(c).strip() and (
+                    SUBUNIT_HEADER.match(normalize_header(c)) or _is_currency_label(str(c))) else c for c in row]
+                if not any(str(c or "").strip() for c in row):
+                    continue
             produced += self._consume_row(row, active, page)
         return produced
 
@@ -560,6 +645,7 @@ class RowConsumer:
                 if value is not None and str(value).strip():
                     cells[fld] = re.sub(r"\s+", " ", str(value)).strip()
                     break
+        self._merge_subunits(cells, row, mapping)
         if not cells:
             return 0
         desc_field = DESCRIPTION_FIELD[self.schema]
@@ -761,6 +847,10 @@ def _virtual_rows(lines: list[list[Segment]], consumer: RowConsumer) -> tuple[li
             mapping.anchors = [(s.x0, s.x1) for s in segs]
             anchors_mapping = mapping
             start = i + 1
+            if i + 1 < len(lines):
+                merged = _merge_subunit_header(segs, lines[i + 1], consumer)
+                if merged is not None:
+                    anchors_mapping, start = merged, i + 2
             break
     if anchors_mapping is None:
         carried = consumer.mapping
@@ -776,6 +866,34 @@ def _virtual_rows(lines: list[list[Segment]], consumer: RowConsumer) -> tuple[li
             row[idx] = seg.text if row[idx] is None else f"{row[idx]} {seg.text}"
         rows.append(row)
     return rows, anchors_mapping
+
+
+def _merge_subunit_header(head: list[Segment], sub: list[Segment], consumer: RowConsumer) -> ColumnMapping | None:
+    """Borderless two-row money header: 'Rate | Amount' over 'R.O. | Bz. | R.O. | Bz.'.
+
+    Each sub-row label takes over the column geometry under its parent header, so values
+    snap to the main-unit and sub-unit columns instead of the single parent anchor.
+    """
+    texts = [s.text for s in sub]
+    if not texts or not any(SUBUNIT_HEADER.match(normalize_header(t)) for t in texts):
+        return None
+    if not all(SUBUNIT_HEADER.match(normalize_header(t)) or currency_from_text(t) for t in texts):
+        return None
+    start_x = min(s.x0 for s in sub) - 4
+    combined: list[Segment] = [h for h in head if h.x1 < start_x]
+    covered = [h for h in head if h.x1 >= start_x]
+    for seg in sub:
+        if SUBUNIT_HEADER.match(normalize_header(seg.text)):
+            combined.append(Segment(seg.x0, seg.x1, seg.text))
+            continue
+        parent = max((h for h in covered if h.x0 <= seg.x1 + 4), key=lambda h: h.x0, default=None)
+        combined.append(Segment(seg.x0, seg.x1, parent.text if parent else seg.text))
+    combined.sort(key=lambda s: s.x0)
+    mapping = consumer.detect_header([s.text for s in combined])
+    if mapping is None or not mapping.subunits:
+        return None
+    mapping.anchors = [(s.x0, s.x1) for s in combined]
+    return mapping
 
 
 def _snap(seg: Segment, anchors: list[tuple[float, float]]) -> int:
@@ -875,7 +993,8 @@ def extract_header_fields(schema: str, pages: list[PageText]) -> dict[str, Any]:
 
 def _text_totals(schema: str, pages: list[PageText], decimal_comma: bool = False) -> dict[str, Decimal]:
     tail = "\n".join(p.text for p in pages[-2:])
-    amount = r"[:\-]?\s*(?:[A-Z]{3}\s*|[$€£₹])?\s*(\(?-?[\d][\d,.' ]*\d\)?)"
+    # An optional "(R.O.)" / "(AED)" / "(in USD)" label may sit between the label and the amount.
+    amount = r"(?:\s*\([^()\d\n]{1,12}\))?\s*[:\-]?\s*(?:[A-Z]{3}\s*|R\.\s?O\.?\s*|[$€£₹])?\s*(\(?-?[\d][\d,.' ]*\d\)?)"
     found: dict[str, Decimal] = {}
     patterns = {
         "subtotal": rf"(?:sub[\s\-]?total|net\s+total|total\s+(?:excl|before)\.?\s+(?:vat|tax))\s*{amount}",
@@ -896,7 +1015,8 @@ def _vat_breakdown(pages: list[PageText]) -> list[dict[str, Any]]:
     text = "\n".join(p.text for p in pages[-2:])
     rows = []
     for rate, base, vat in re.findall(
-        r"(?:vat|tax|gst)\s*(?:@|at)?\s*([\d.]+)\s*%\s*(?:on\s+)?(?:[A-Z]{3}\s*)?([\d][\d,.]*)?\s*[:\-=]?\s*(?:[A-Z]{3}\s*)?([\d][\d,.]*)",
+        r"(?:vat|tax|gst)\s*(?:@|at)?\s*([\d.]+)\s*%\s*(?:on\s+)?(?:\([^()\d\n]{1,12}\)\s*)?(?:[A-Z]{3}\s*)?"
+        r"(?:([\d][\d,.]*\d|\d)(?:\s+|\s*[:\-=]\s*))?(?:[A-Z]{3}\s*)?([\d][\d,.]*\d|\d)(?![\d])",
         text, re.I,
     ):
         r, b, v = parse_number(rate), parse_number(base) if base else None, parse_number(vat)
