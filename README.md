@@ -250,6 +250,9 @@ Listing copy:
 | `POST /v1/compare/quotes` | – | Compare parsed quotes |
 | `POST /v1/takeoff` | per page | Measure a CAD drawing PDF: rooms, areas, lengths, symbol counts, tags, at the sheet's scale |
 | `POST /v1/export/xlsx/takeoff` | – | Excel workbook of a takeoff |
+| `POST /v1/takeoff/overlay` | per page (free after a takeoff) | The drawing PDF with the takeoff drawn on as editable markups |
+| `POST /v1/takeoff/markups` | per page | Markups already on a drawing (Bluebeam/Acrobat): counts, lengths, areas |
+| `POST /v1/export/xlsx/markups` | – | Excel workbook of markups |
 | `POST /v1/export/xlsx` | – | Excel workbook from a parsed document: sections, live subtotals, qty × rate checks |
 | `POST /v1/export/xlsx/compare` | – | Excel comparison of parsed quotes, one sheet per supplier |
 | `GET /v1/usage?month=YYYY-MM` | key | Pages, amount, cache hits, LLM pages, balance |

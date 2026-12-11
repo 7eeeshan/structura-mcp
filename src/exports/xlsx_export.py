@@ -422,3 +422,24 @@ def takeoff_to_xlsx(result: dict[str, Any]) -> bytes:
                [("page", "Page", 7), ("tag", "Tag", 12), ("count", "Count", 9)], rows("tags")),
     ]
     return build_xlsx(sheets)
+
+
+def markups_to_xlsx(result: dict[str, Any]) -> bytes:
+    """Markups from /v1/takeoff/markups: a totals sheet by subject and colour, then every markup."""
+    from src.takeoff.markups import markups_to_rows
+
+    taken: set[str] = set()
+    summary = [{"page": p.get("page"), **g} for p in result.get("pages") or [] if isinstance(p, dict)
+               for g in p.get("summary") or [] if isinstance(g, dict)]
+    sheets = [
+        _table("Totals", taken, "Markup totals by subject and colour",
+               [("page", "Page", 7), ("subject", "Subject", 30), ("color", "Colour", 10), ("count", "Count", 9),
+                ("total_length", "Length", 14), ("length_unit", "Unit", 8), ("total_area", "Area", 14),
+                ("area_unit", "Unit", 8)], summary),
+        _table("Markups", taken, "Every markup",
+               [("page", "Page", 7), ("subject", "Subject", 30), ("type", "Type", 12), ("color", "Colour", 10),
+                ("length", "Length", 14), ("length_unit", "Unit", 8), ("area", "Area", 14), ("area_unit", "Unit", 8),
+                ("comment", "Comment", 40), ("author", "Author", 16), ("calibration", "Scale used", 18)],
+               markups_to_rows(result)),
+    ]
+    return build_xlsx(sheets)

@@ -115,16 +115,32 @@ async def run_parse(services: Services, pdf: bytes, schema: str, account: Accoun
     return result
 
 
-def _takeoff_sync(pdf: bytes, max_pages: int, scale: str | None, pages: list[int] | None) -> dict[str, Any]:
+DrawingJob = Literal["takeoff", "overlay", "markups"]
+
+
+def _takeoff_sync(pdf: bytes, max_pages: int, scale: str | None, pages: list[int] | None,
+                  job: DrawingJob = "takeoff") -> dict[str, Any]:
+    from src.takeoff.markups import overlay_for, read_markups
     from src.takeoff.vector import takeoff
 
+    if job == "overlay":
+        annotated, result = overlay_for(pdf, scale, pages, max_pages)
+        result["pdf"] = annotated
+        return result
     with open_pdf(pdf, max_pages) as doc:
+        if job == "markups":
+            return read_markups(doc, scale=scale, pages=pages)
         return takeoff(doc, scale=scale, pages=pages)
 
 
 async def run_takeoff(services: Services, pdf: bytes, account: Account, scale: str | None = None,
-                      pages: list[int] | None = None) -> dict[str, Any]:
-    """Measure a vector drawing: validate -> count pages -> charge -> measure (refund on failure) -> meter."""
+                      pages: list[int] | None = None, job: DrawingJob = "takeoff") -> dict[str, Any]:
+    """Measure a vector drawing: validate -> count pages -> charge -> measure (refund on failure) -> meter.
+
+    ``job`` "overlay" returns the same takeoff plus the PDF with it drawn on (under "pdf"), billed under
+    the same key so an overlay after a takeoff of the same pages is free; "markups" lists the markups
+    already saved in the PDF, billed per page on its own.
+    """
     import asyncio
 
     from src.takeoff.vector import parse_scale
@@ -143,9 +159,9 @@ async def run_takeoff(services: Services, pdf: bytes, account: Account, scale: s
     charged_pages = len(chosen) or total_pages
     sha = sha256_bytes(pdf)
     charge = await services.billing.charge(account, charged_pages, f"{sha}:{','.join(map(str, chosen))}",
-                                           "drawing_takeoff")
+                                           "drawing_markups" if job == "markups" else "drawing_takeoff")
     try:
-        result = await asyncio.to_thread(_takeoff_sync, pdf, services.settings.max_pages, scale, chosen or None)
+        result = await asyncio.to_thread(_takeoff_sync, pdf, services.settings.max_pages, scale, chosen or None, job)
     except ExtractionError as exc:
         await services.billing.refund(charge)
         raise AgentError(exc.code, exc.message, exc.hint) from exc

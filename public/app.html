@@ -55,6 +55,7 @@
           <option value="invoice">Invoice / tax invoice</option>
           <option value="spec_sheet">Technical data sheet</option>
           <option value="takeoff">Drawing takeoff (measure CAD plans)</option>
+          <option value="markups">Markups list (Bluebeam / Acrobat markups)</option>
         </select>
       </label>
       <label id="scalewrap" style="display:none">Drawing scale (optional)
@@ -129,14 +130,43 @@ function failure(r, data) {
   return new Error((e.message || "The server couldn't read this file.") + (e.hint ? " " + e.hint : ""));
 }
 
-async function readTakeoff(file, key, scale) {
+async function readTakeoff(file, key, scale, path = "/v1/takeoff") {
   const body = new FormData();
   body.append("file", file);
   if (scale) body.append("scale", scale);
-  const r = await fetch("/v1/takeoff", { method:"POST", headers:{ "Authorization":"Bearer " + key }, body });
+  const r = await fetch(path, { method:"POST", headers:{ "Authorization":"Bearer " + key }, body });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw failure(r, data);
   return data;
+}
+
+async function downloadOverlay(file, key, scale) {
+  const body = new FormData();
+  body.append("file", file);
+  if (scale) body.append("scale", scale);
+  const r = await fetch("/v1/takeoff/overlay", { method:"POST", headers:{ "Authorization":"Bearer " + key }, body });
+  if (!r.ok) throw failure(r, await r.json().catch(() => ({})));
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url; a.download = baseName(file.name) + "-takeoff.pdf"; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function renderMarkups(name, result) {
+  const card = document.createElement("div");
+  card.className = "panel";
+  const parts = (result.pages || []).map(p => `<h3>Page ${esc(p.page)}, scale ${esc(p.sheet_scale || "not found")}</h3>
+      ${miniTable("Totals by subject and colour", [["subject","Subject"],["color","Colour"],["count","Count"],["total_length","Length"],["length_unit","Unit"],["total_area","Area"],["area_unit","Unit"]], p.summary || [])}
+      ${miniTable("Every markup", [["subject","Subject"],["type","Type"],["length","Length"],["length_unit","Unit"],["area","Area"],["area_unit","Unit"],["comment","Comment"],["author","Author"]], p.markups || [])}`).join("");
+  const count = (result.pages || []).reduce((n, p) => n + (p.markups || []).length, 0);
+  card.innerHTML = `<h2>${esc(name)}</h2><div class="chips"><span class="chip">${count} markups</span></div>
+    <div class="actions"><button data-k="xlsx">Download Excel</button><button class="ghost" data-k="json">Download JSON</button></div>${parts}`;
+  card.querySelector('[data-k="xlsx"]').onclick = async () => {
+    try { await downloadXlsx("/v1/export/xlsx/markups", result, baseName(name) + "-markups.xlsx"); }
+    catch (e) { setMsg(`${name}: ${e.message}`, "err"); }
+  };
+  card.querySelector('[data-k="json"]').onclick = () => download(baseName(name) + "-markups.json", JSON.stringify(result, null, 2), "application/json");
+  $("results").prepend(card);
 }
 
 function miniTable(title, cols, rows) {
@@ -145,7 +175,7 @@ function miniTable(title, cols, rows) {
     <tbody>${rows.map(r => `<tr class="${r.area_matches_stated === false ? "bad" : ""}">${cols.map(c => `<td class="${typeof r[c[0]] === "number" ? "num" : ""}">${esc(fmt(Array.isArray(r[c[0]]) ? r[c[0]].join(", ") : r[c[0]]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 
-function renderTakeoff(name, result) {
+function renderTakeoff(name, result, file, key, scale) {
   const card = document.createElement("div");
   card.className = "panel";
   const parts = (result.pages || []).map(p => {
@@ -162,9 +192,13 @@ function renderTakeoff(name, result) {
   }).join("");
   const left = result.billing && result.billing.credit_balance_pages !== undefined ? `<span class="chip muted">Pages left: ${esc(result.billing.credit_balance_pages)}</span>` : "";
   card.innerHTML = `<h2>${esc(name)}</h2><div class="chips"><span class="chip">${(result.pages || []).length} sheet(s) measured</span>${left}</div>
-    <div class="actions"><button data-k="xlsx">Download Excel</button><button class="ghost" data-k="json">Download JSON</button></div>${parts}`;
+    <div class="actions"><button data-k="xlsx">Download Excel</button><button class="ghost" data-k="pdf">Download marked-up PDF</button><button class="ghost" data-k="json">Download JSON</button></div>${parts}`;
   card.querySelector('[data-k="xlsx"]').onclick = async () => {
     try { await downloadXlsx("/v1/export/xlsx/takeoff", result, baseName(name) + "-takeoff.xlsx"); }
+    catch (e) { setMsg(`${name}: ${e.message}`, "err"); }
+  };
+  card.querySelector('[data-k="pdf"]').onclick = async () => {
+    try { await downloadOverlay(file, key, scale); }
     catch (e) { setMsg(`${name}: ${e.message}`, "err"); }
   };
   card.querySelector('[data-k="json"]').onclick = () => download(baseName(name) + "-takeoff.json", JSON.stringify(result, null, 2), "application/json");
@@ -229,7 +263,7 @@ async function render(entry) {
   $("results").prepend(card);
 }
 
-$("schema").addEventListener("change", () => { $("scalewrap").style.display = $("schema").value === "takeoff" ? "" : "none"; });
+$("schema").addEventListener("change", () => { $("scalewrap").style.display = ["takeoff", "markups"].includes($("schema").value) ? "" : "none"; });
 
 $("go").onclick = async () => {
   const key = keyInput.value.trim();
@@ -244,7 +278,13 @@ $("go").onclick = async () => {
     setMsg(`Reading ${file.name} (${done + 1} of ${files.length})...`);
     try {
       if (schema === "takeoff") {
-        renderTakeoff(file.name, await readTakeoff(file, key, $("scale").value.trim()));
+        const scale = $("scale").value.trim();
+        renderTakeoff(file.name, await readTakeoff(file, key, scale), file, key, scale);
+        done++;
+        continue;
+      }
+      if (schema === "markups") {
+        renderMarkups(file.name, await readTakeoff(file, key, $("scale").value.trim(), "/v1/takeoff/markups"));
         done++;
         continue;
       }

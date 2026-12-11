@@ -423,7 +423,8 @@ def find_rooms(shapes: list[Shape], lines: list[tuple[str, Pt]], m: Measurer) ->
         room = rooms.get(poly_i)
         if _is_room_name(text) and room is None:
             p = candidates[poly_i]
-            room = {"name": text, "_y": centre[1]}
+            room = {"name": text, "_y": centre[1],
+                    "outline_pt": [[round(x, 2), round(y, 2)] for x, y in candidates[poly_i].pts]}
             akey, pkey = ("area_m2", "perimeter_m") if m.scale else ("area_mm2", "perimeter_mm")
             room[akey], room[pkey] = m.area(p.area()), m.length(p.length())
             m.imperial(room, "perimeter_m", "area_m2")
@@ -508,7 +509,7 @@ def find_symbols(shapes: list[Shape]) -> list[dict[str, Any]]:
         out.append({
             "symbol": f"S{n}", "count": len(first), "layer": ", ".join(layers) or None,
             "colors": colors, "size_mm_on_paper": round(size_pt * 25.4 / 72, 1),
-            "first_at": [round(v, 1) for v in centre(first[0])],
+            "at_pt": [[round(v, 1) for v in centre(s)] for s in first[:1000]],
         })
     return out
 
@@ -574,4 +575,5 @@ def takeoff(doc: pymupdf.Document, scale: str | None = None, pages: list[int] | 
             "notes": p.notes, "rooms": p.rooms, "areas": p.areas, "lengths": p.lengths,
             "counts": p.counts, "tags": p.tags,
         })
-    return {"kind": "drawing_takeoff", "pages": out_pages}
+    return {"kind": "drawing_takeoff", "coordinates": "PDF points on the unrotated page, origin top-left",
+            "pages": out_pages}

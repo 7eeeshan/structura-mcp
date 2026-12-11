@@ -36,6 +36,7 @@ check arithmetic (qty x rate = amount) and totals of a BoQ you produced or edite
 Billing: $0.08 per parsed page; re-parsing the same document+schema within 24h is free.
 No API key yet? POST /v1/keys with {"email": "..."} on this server returns one with free trial pages.
 For drawings, takeoff_drawing measures rooms, areas, lengths and symbol counts at the sheet's scale.
+read_drawing_markups lists the Bluebeam/Acrobat markups already on a drawing (counts, lengths, areas).
 Errors are JSON with `code` and `hint` - follow the hint and retry.
 """
 
@@ -128,6 +129,37 @@ async def takeoff_drawing(
         raise _tool_error(exc) from exc
 
 
+@mcp.tool(
+    annotations={"title": "Read the markups on a drawing", "readOnlyHint": True, "openWorldHint": True},
+    tags={"takeoff", "billing:per-page"},
+)
+async def read_drawing_markups(
+    pdf_url: Annotated[str | None, Field(description="Public http(s) URL of a marked-up drawing PDF")] = None,
+    pdf_base64: Annotated[str | None, Field(description="The marked-up drawing PDF, base64-encoded")] = None,
+    scale: Annotated[str | None, Field(description="e.g. 1:100; used only where a markup has no saved calibration")] = None,
+    pages: Annotated[list[int] | None, Field(description="1-based pages to read; omit for all")] = None,
+) -> dict[str, Any]:
+    """List the markups a person already drew on a drawing in Bluebeam, Acrobat or similar:
+    counts, polylines (length), polygons and rectangles (area), with subject, colour, comment and
+    author, plus totals by subject and colour. Uses each markup's own calibration when saved,
+    otherwise the sheet scale. Billed per page like parse_document.
+    """
+    from src.documents import decode_base64_pdf, fetch_pdf
+
+    services = get_services()
+    try:
+        if bool(pdf_url) == bool(pdf_base64):
+            raise AgentError("missing_document" if not pdf_url else "ambiguous_document",
+                             "Provide exactly one of pdf_url or pdf_base64.",
+                             "Pass pdf_url for a public link, otherwise pdf_base64 with the file contents.")
+        api_key, proof = _credentials()
+        account = await services.billing.resolve_account(api_key, proof)
+        pdf = await fetch_pdf(pdf_url, services.settings) if pdf_url else decode_base64_pdf(pdf_base64 or "", services.settings)
+        return await run_takeoff(services, pdf, account, scale, pages, job="markups")
+    except Exception as exc:
+        raise _tool_error(exc) from exc
+
+
 @mcp.tool(annotations={"title": "Validate a Bill of Quantities", "readOnlyHint": True, "idempotentHint": True})
 async def validate_boq_schema(
     document: Annotated[dict[str, Any], Field(description="A BoQ JSON object (e.g. parse_document output 'document')")],
@@ -195,5 +227,5 @@ async def compare_supplier_quotes(
     return json.loads(compare_quotes(models).model_dump_json())
 
 
-TOOL_NAMES = ["parse_document", "takeoff_drawing", "validate_boq_schema", "list_schemas", "compare_supplier_quotes"]
+TOOL_NAMES = ["parse_document", "takeoff_drawing", "read_drawing_markups", "validate_boq_schema", "list_schemas", "compare_supplier_quotes"]
 assert set(SCHEMAS) >= {"boq", "invoice", "quote"}

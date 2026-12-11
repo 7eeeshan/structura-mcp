@@ -325,6 +325,43 @@ def create_app(services: Services | None = None) -> FastAPI:
         check_size(data, svc.settings)
         return await run_takeoff(svc, data, account, scale or None, _page_list(pages))
 
+    @app.post("/v1/takeoff/overlay", tags=["takeoff"],
+              summary="The drawing PDF with its takeoff drawn on as editable markups (rooms, counts, legend)",
+              response_class=Response)
+    async def takeoff_overlay(
+        file: UploadFile = File(..., description="A drawing PDF exported from CAD (not a scan)"),
+        scale: str | None = Form(None, description="e.g. 1:100. Leave out to read it from the sheet."),
+        pages: str | None = Form(None, description="Pages to mark up, e.g. '1,3-4'. Leave out for all."),
+        account: Account = Depends(current_account),
+        svc: Services = Depends(services_dep),
+    ) -> Response:
+        data = await file.read()
+        check_size(data, svc.settings)
+        result = await run_takeoff(svc, data, account, scale or None, _page_list(pages), job="overlay")
+        annotated = result.pop("pdf")
+        billing = result.get("billing") or {}
+        name = (file.filename or "drawing.pdf").rsplit(".", 1)[0]
+        safe = "".join(ch for ch in name if ch.isalnum() or ch in "-_ ")[:80] or "drawing"
+        return Response(annotated, media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="{safe}-takeoff.pdf"',
+            "X-Pages-Charged": str(billing.get("pages_charged", 0)),
+            "X-Credit-Balance-Pages": str(billing.get("credit_balance_pages", "")),
+            "X-Repeat-Free": str(bool(billing.get("repeat_within_24h_free"))).lower(),
+        })
+
+    @app.post("/v1/takeoff/markups", tags=["takeoff"],
+              summary="List the markups saved in a PDF (Bluebeam, Acrobat...) with their measured lengths and areas")
+    async def takeoff_markups(
+        file: UploadFile = File(..., description="A PDF with markups"),
+        scale: str | None = Form(None, description="Used for markups that carry no calibration of their own."),
+        pages: str | None = Form(None, description="Pages to read, e.g. '1,3-4'. Leave out for all."),
+        account: Account = Depends(current_account),
+        svc: Services = Depends(services_dep),
+    ) -> dict[str, Any]:
+        data = await file.read()
+        check_size(data, svc.settings)
+        return await run_takeoff(svc, data, account, scale or None, _page_list(pages), job="markups")
+
     @app.post("/v1/parse/url", tags=["parse"], summary="Parse a PDF given by URL or base64 (JSON body)")
     async def parse_reference(
         body: ParseByReference,
@@ -389,6 +426,16 @@ def create_app(services: Services | None = None) -> FastAPI:
         models = [_validated(SupplierQuote, q, "Send the 'document' objects returned for schema=quote.") for q in quotes]
         return Response(comparison_to_xlsx(models), media_type=xlsx_type,  # type: ignore[arg-type]
                         headers={"Content-Disposition": 'attachment; filename="quote-comparison.xlsx"'})
+
+    @app.post("/v1/export/xlsx/markups", tags=["export"], summary="Excel workbook of a markups list (free)",
+              response_class=Response)
+    async def export_markups_xlsx(result: dict[str, Any]) -> Response:
+        from src.exports.xlsx_export import markups_to_xlsx
+
+        if result.get("kind") != "drawing_markups":
+            raise AgentError("invalid_request", "This isn't a markups result.", "Send the JSON returned by /v1/takeoff/markups.")
+        return Response(markups_to_xlsx(result), media_type=xlsx_type,
+                        headers={"Content-Disposition": 'attachment; filename="markups.xlsx"'})
 
     @app.post("/v1/export/xlsx/takeoff", tags=["export"], summary="Excel workbook of a drawing takeoff (free)",
               response_class=Response, responses={200: {"content": {xlsx_type: {}}}})
