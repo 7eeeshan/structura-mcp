@@ -44,11 +44,12 @@ from src.extractors.llm_fallback import (
     llm_extract,
     plan_pages,
 )
+from src.regions import describe_region
 from src.schemas import SchemaSpec, resolve_schema, strip_computed
 
 logger = logging.getLogger(__name__)
 
-PIPELINE_VERSION = "2026.12.3"
+PIPELINE_VERSION = "2026.12.4"
 PREFIX = "structura:"
 LOCK_TTL_S = 300
 LOCK_WAIT_S = 90.0
@@ -71,6 +72,7 @@ class ParseOutcome(BaseModel):
     cache_hit: bool = False
     pipeline_version: str = PIPELINE_VERSION
     stats: dict[str, Any] = Field(default_factory=dict)
+    region: dict[str, Any] = Field(default_factory=dict)
 
     model_config = {"populate_by_name": True}
 
@@ -330,11 +332,14 @@ class ExtractionPipeline:
             warnings.append(f"pages without a text layer (scanned): {result.stats.scanned_pages}")
         if spec.name == "boq" and is_unpriced_bill(model, result.stats):
             warnings.append("unpriced bill: rate and amount columns are blank (tender BoQ issued for pricing)")
+        document = json.loads(model.model_dump_json())
+        region, region_warnings = describe_region("\n".join(p.text for p in result.page_texts), spec.name, document)
+        warnings.extend(region_warnings)
         return ParseOutcome(
             schema=spec.name, schema_version=spec.version, sha256=sha, pages=result.stats.page_count,
             method="deterministic", confidence=score, confidence_breakdown=breakdown,
             needs_review=score < self.settings.confidence_threshold,
-            document=json.loads(model.model_dump_json()), warnings=warnings, stats=stats,
+            document=document, warnings=warnings, stats=stats, region=region,
         )
 
     async def _maybe_llm(

@@ -37,6 +37,12 @@ Base URL: {BASE_URL}
 - spec_sheet: product_name, manufacturer, model_number, standards[], attributes[section, name, value, unit]
 - Aliases accepted: bill_of_quantities, commercial_invoice, tax_invoice, supplier_quote, quotation, datasheet.
 
+## Worldwide documents
+
+Every parse result has a `region` object: country (with the evidence used), currency and its decimal places (3 for OMR/KWD/BHD, 0 for JPY/KRW), number_format (1,234.56 / 1.234,56 / 1 234,56 / 1'234.56 / Indian 1,23,456.78), measurement_system (metric, imperial or mixed), tax {name, standard_rate, printed_rates, implied_rate, rates_as_of} and, for BoQs, measurement_standards (NRM1/2/3, SMM7, CESMM, POMI, MasterFormat, IS 1200, ASMM and others, named or inferred from section codes).
+Tax rates are only used to check: a VAT/GST line that doesn't match its printed rate, the country's rates, or the invoice lines adds a warning. Amounts are never changed.
+Units are normalised: SF -> ft2, CY -> yd3, LF -> ft, Rmt -> m, Cum -> m3, Stk -> nr, psch/ff/gl -> LS, م2 -> m2, عدد -> nr.
+
 ## Payment
 
 - New here? `POST {BASE_URL}/v1/keys` with JSON `{"email": "you@example.com"}` returns an API key with {FREE_TRIAL_PAGES} free pages (one key per email).

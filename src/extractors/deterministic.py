@@ -32,6 +32,8 @@ from typing import Any
 import pdfplumber
 import pymupdf
 
+from src import regions
+
 logger = logging.getLogger(__name__)
 
 
@@ -106,7 +108,8 @@ UNIT_ALIASES = {
     "tonne": "t", "tonnes": "t", "ton": "t", "tons": "t", "mt": "t",
     "kgs": "kg", "ltr": "l", "litre": "l", "liter": "l", "hrs": "hr", "hours": "hr", "hour": "hr",
 }
-KNOWN_UNITS = set(UNIT_ALIASES.values()) | {
+UNIT_ALIASES.update(regions.UNIT_ALIASES)
+KNOWN_UNITS = set(UNIT_ALIASES.values()) | set(regions.EXTRA_KNOWN_UNITS) | {
     "m", "m2", "m3", "nr", "kg", "t", "l", "hr", "day", "days", "wk", "week", "month", "item",
     "set", "lot", "pair", "roll", "bag", "box", "LS", "prov", "ps", "pc sum", "mm", "km",
 }
@@ -114,16 +117,16 @@ KNOWN_UNITS = set(UNIT_ALIASES.values()) | {
 TOTAL_ROW = re.compile(
     r"^\s*(?:sub[\s\-]?total|total|grand\s+total|net\s+total|total\s+amount|carried\s+(?:forward|to\s+collection)|"
     r"brought\s+forward|c/f|b/f|collection|page\s+total|amount\s+due|balance\s+due|total\s+due|"
-    r"vat|tax|gst|sales\s+tax|discount)\b",
+    r"vat|tax|gst|hst|sales\s+tax|discount|tva|iva|mwst|ust|btw|moms|mva|alv|kdv|ppn|sst|total\s+(?:ht|ttc)|"
+    r"zwischensumme|nettobetrag|gesamtbetrag|endbetrag|bruttobetrag|base\s+imponible|importe\s+total|imponibile|totale)\b",
     re.I,
 )
 SKIP_ROW = re.compile(r"^\s*(?:carried\s+(?:forward|to\s+collection)|brought\s+forward|c/f|b/f|page\s+total|to\s+collection)\b", re.I)
-CODE_PREFIX = re.compile(r"^\s*([A-Z]{0,3}\d{1,3}(?:[.\-/]\d{1,3}){0,3}[a-z]?|[A-Z](?:[.\-]\d{1,3}){1,3})\s+(\S.*)$")
-CURRENCY_CODES = (
-    "USD", "EUR", "GBP", "AED", "SAR", "QAR", "OMR", "KWD", "BHD", "INR", "ZAR", "KES", "NGN", "AUD",
-    "CAD", "NZD", "CHF", "SGD", "HKD", "JPY", "CNY", "EGP", "MYR", "PKR", "TRY", "SEK", "NOK", "DKK", "PLN",
+CODE_PREFIX = re.compile(
+    r"^\s*(\d{2} \d{2} \d{2}(?:\.\d{2})?|[A-Z]{1,3}\d{4}(?:[.\-/]\d{1,3}){0,2}|[A-Z]{0,3}\d{1,3}(?:[.\-/]\d{1,3}){0,3}[a-z]?"
+    r"|[A-Z](?:[.\-]\d{1,3}){1,3})\s+(\S.*)$"
 )
-CURRENCY_SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP", "₹": "INR", "¥": "JPY", "₦": "NGN"}
+CURRENCY_CODES = regions.SAFE_CODES
 # Local ways Gulf documents write their currency ("Rate (R.O.)", "Rial Omani", "Dhs", "K.D."...).
 GULF_CURRENCY_PATTERNS = (
     (re.compile(r"(?<![A-Za-z])R\.\s?O\.?(?![A-Za-z])|\(\s*RO\s*\)|\bRial[s]?\s+Omani\b|\bOmani\s+Rial[s]?\b|\bBai[sz]a[s]?\b"), "OMR"),
@@ -136,7 +139,7 @@ GULF_CURRENCY_PATTERNS = (
 # Sub-unit columns used in Gulf bills: "Rate R.O. | Bz." means 2 | 750 = 2.750.
 SUBUNIT_HEADER = re.compile(r"^(?:bz|bzs|baiza|baizas|baisa|baisas|fils|halala|halalas|hls)$")
 SUBUNIT_PARENTS = ("rate", "amount", "unit_price", "net_amount")
-_CURRENCY_STRIP = re.compile(r"(?i)\b(?:" + "|".join(CURRENCY_CODES) + r")\b|[$€£₹¥₦]")
+_CURRENCY_STRIP = re.compile(r"(?i)\b(?:" + "|".join(CURRENCY_CODES) + r")\b|[" + regions.SYMBOL_CHARS + r"]")
 _EMPTY_NUMERIC = {"", "-", "–", "—", "n/a", "na", "nil", "incl", "incl.", "included", "rate only", "ro", "tbc", "tba", "by others", "excluded", "excl", "excl."}
 
 
@@ -170,8 +173,11 @@ def parse_number(value: Any, decimal_comma: bool = False) -> Decimal | None:
         return None
     negative = (text.startswith("(") and text.endswith(")")) or text.endswith("-") and len(text) > 1
     text = text.strip("()").rstrip("-")
+    text = regions.CELL_CURRENCY_STRIP.sub("", text)
     text = _CURRENCY_STRIP.sub("", text)
-    text = text.replace(" ", "").replace(" ", "").replace("'", "").replace("’", "").rstrip("%")
+    for space in (" ", "\u00a0", "\u202f", "\u2009", "'", "’"):
+        text = text.replace(space, "")
+    text = text.rstrip("%")
     if text.startswith("-"):
         negative, text = True, text[1:]
     if not text or not re.fullmatch(r"[\d.,]+", text) or not re.search(r"\d", text):
@@ -184,8 +190,8 @@ def parse_number(value: Any, decimal_comma: bool = False) -> Decimal | None:
     elif "," in text:
         if decimal_comma and text.count(",") == 1:
             text = text.replace(",", ".")
-        elif re.fullmatch(r"\d{1,3}(,\d{3})+", text):
-            text = text.replace(",", "")
+        elif re.fullmatch(r"\d{1,3}(,\d{3})+", text) or re.fullmatch(r"\d{1,2}(,\d{2})*,\d{2},\d{3}", text):
+            text = text.replace(",", "")  # 1,234,567 or the Indian 12,34,567
         elif text.count(",") == 1:
             text = text.replace(",", ".")
         else:
@@ -242,7 +248,7 @@ def normalize_header(text: Any) -> str:
     if text is None:
         return ""
     t = str(text).lower().replace("\n", " ")
-    t = re.sub(r"\((?:in\s+)?(?:" + "|".join(c.lower() for c in CURRENCY_CODES) + r"|[$€£₹])\)", "", t)
+    t = re.sub(r"\((?:in\s+)?(?:" + "|".join(c.lower() for c in CURRENCY_CODES) + r"|[" + regions.SYMBOL_CHARS + r"])\)", "", t)
     t = re.sub(r"\b(?:" + "|".join(c.lower() for c in CURRENCY_CODES) + r")\b", "", t)
     t = re.sub(r"(?<![a-z])(?:r\.\s?o\.?|k\.\s?d\.?|b\.\s?d\.?)(?![a-z])|\(\s*(?:ro|dhs?)\s*\)", " ", t)
     t = re.sub(r"[^a-z0-9% ]+", " ", t)
@@ -250,15 +256,7 @@ def normalize_header(text: Any) -> str:
 
 
 def currency_from_text(text: str) -> str | None:
-    counts: dict[str, int] = {}
-    for code in CURRENCY_CODES:
-        n = len(re.findall(rf"\b{code}\b", text))
-        if n:
-            counts[code] = n
-    for symbol, code in CURRENCY_SYMBOLS.items():
-        n = text.count(symbol)
-        if n:
-            counts[code] = counts.get(code, 0) + n
+    counts = regions.currency_counts(text)
     for pattern, code in GULF_CURRENCY_PATTERNS:
         n = len(pattern.findall(text))
         if n:
@@ -763,7 +761,8 @@ class RowConsumer:
         return (
             text.endswith(":")
             or upper_ratio > 0.8
-            or bool(re.match(r"^(?:bill|section|element|part|trade|division|schedule)\s*(?:no\.?\s*)?[\dA-Z]", text, re.I))
+            or bool(re.match(r"^(?:bill|section|element|group\s+element|work\s+section|part|trade|division|schedule|class\s+[A-Z]\b)"
+                         r"\s*(?:no\.?\s*)?[\dA-Z:]", text, re.I))
         )
 
     def _record_total(self, label: str, cells: dict[str, Any], row: list[Any]) -> None:
@@ -777,9 +776,9 @@ class RowConsumer:
             return
         value = values[0]
         low = label.lower()
-        if re.match(r"\s*(?:vat|tax|gst|sales\s+tax)", low):
+        if re.match(r"\s*(?:vat|tax|gst|hst|sales\s+tax|tva|iva|mwst|ust|btw|moms|mva|alv|kdv|ppn|sst)\b", low):
             key = "vat"
-        elif "sub" in low or "net total" in low:
+        elif re.search(r"sub|net total|total\s+ht|zwischensumme|nettobetrag|base\s+imponible|imponibile", low):
             key = "subtotal"
         elif "discount" in low:
             key = "discount"
@@ -994,12 +993,17 @@ def extract_header_fields(schema: str, pages: list[PageText]) -> dict[str, Any]:
 def _text_totals(schema: str, pages: list[PageText], decimal_comma: bool = False) -> dict[str, Decimal]:
     tail = "\n".join(p.text for p in pages[-2:])
     # An optional "(R.O.)" / "(AED)" / "(in USD)" label may sit between the label and the amount.
-    amount = r"(?:\s*\([^()\d\n]{1,12}\))?\s*[:\-]?\s*(?:[A-Z]{3}\s*|R\.\s?O\.?\s*|[$€£₹])?\s*(\(?-?[\d][\d,.' ]*\d\)?)"
+    amount = (r"(?:\s*\([^()\d\n]{1,12}\))?\s*[:\-]?\s*(?:[A-Z]{3}\s*|R\.\s?O\.?\s*|Rs\.?\s*|RM\s*|[A-Z]{1,2}\$\s*|["
+              + regions.SYMBOL_CHARS + r"]\s*)?\s*(\(?-?[\d][\d,.'’ \u00a0\u202f]*\d\)?)")
+    tax = r"(?:vat|tax|gst|hst|tva|iva|mwst|ust|btw|moms|mva|alv|kdv|ppn|sst)"
     found: dict[str, Decimal] = {}
     patterns = {
-        "subtotal": rf"(?:sub[\s\-]?total|net\s+total|total\s+(?:excl|before)\.?\s+(?:vat|tax))\s*{amount}",
-        "vat": rf"(?:vat|tax|gst)(?:\s*(?:@|at)?\s*[\d.]+\s*%)?(?:\s+amount)?\s*{amount}",
-        "total": rf"(?:grand\s+total|total\s+(?:amount\s+)?(?:due|payable|incl\.?\s+(?:vat|tax))|amount\s+due|^\s*total)\s*{amount}",
+        "subtotal": rf"(?:sub[\s\-]?total|net\s+total|total\s+(?:excl|before)\.?\s+{tax}|total\s+ht|zwischensumme|nettobetrag|"
+                    rf"base\s+imponible|imponibile)\s*{amount}",
+        "vat": rf"\b{tax}(?:\s*(?:@|at|à|zu)?\s*[\d.,]+\s*%)?(?:\s+amount)?\s*{amount}",
+        "total": rf"(?:grand\s+total|total\s+(?:amount\s+)?(?:due|payable|incl\.?\s+{tax})|amount\s+due|total\s+ttc|gesamtbetrag|"
+                 rf"endbetrag|bruttobetrag|importe\s+total|total\s+(?:bid|tender|contract)(?:\s+(?:sum|price|amount))?|"
+                 rf"(?:bid|tender|contract)\s+(?:total|sum|price)|^\s*total)\s*{amount}",
     }
     for key, pattern in patterns.items():
         matches = re.findall(pattern, tail, re.I | re.M)

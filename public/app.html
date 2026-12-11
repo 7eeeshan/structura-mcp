@@ -193,6 +193,13 @@ async function render(entry) {
   }
   const reconcile = doc.totals_reconcile === true ? '<span class="chip ok">Totals match</span>'
     : doc.totals_reconcile === false ? '<span class="chip err">Totals do NOT match</span>' : "";
+  const rg = result.region || {};
+  const regionChips = [];
+  if (rg.country_name) regionChips.push(`<span class="chip muted">${esc(rg.country_name)}</span>`);
+  if (rg.number_format) regionChips.push(`<span class="chip muted">Numbers like ${esc(rg.number_format)}</span>`);
+  if (rg.measurement_system) regionChips.push(`<span class="chip muted">${esc(rg.measurement_system)} units</span>`);
+  if (rg.tax && rg.tax.implied_rate !== undefined) regionChips.push(`<span class="chip muted">${esc(rg.tax.name || "Tax")} ${esc(rg.tax.implied_rate)}%</span>`);
+  for (const st of rg.measurement_standards || []) regionChips.push(`<span class="chip muted" title="${esc(st.name)}">${esc(st.code)}</span>`);
   const card = document.createElement("div");
   card.className = "panel";
   card.innerHTML = `
@@ -202,7 +209,7 @@ async function render(entry) {
       <span class="chip">${esc(result.pages)} pages</span>
       <span class="chip ${result.needs_review ? "warn" : "ok"}">${result.needs_review ? "Please check" : "Read with confidence"} (${Math.round((result.confidence || 0) * 100)}%)</span>
       ${bad ? `<span class="chip err">${bad} lines where qty × rate ≠ amount</span>` : ""}
-      ${reconcile}${totals.join("")}
+      ${reconcile}${totals.join("")}${regionChips.join("")}
       ${result.billing && result.billing.credit_balance_pages !== undefined ? `<span class="chip muted">Pages left: ${esc(result.billing.credit_balance_pages)}</span>` : ""}
     </div>
     ${(result.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join("")}

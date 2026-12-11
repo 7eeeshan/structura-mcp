@@ -15,10 +15,10 @@ from typing import Any
 from pydantic import BaseModel
 
 from src.exports.xlsx_writer import Cell, Sheet, Style, build_xlsx, ref, safe_sheet_name
+from src.regions import currency_decimals
 from src.schemas import SchemaSpec
 from src.schemas.quote import QuoteComparison, SupplierQuote, compare_quotes
 
-THREE_DECIMAL_CURRENCIES = {"OMR", "KWD", "BHD", "JOD", "TND", "LYD", "IQD"}
 MONEY_FIELDS = {"rate", "amount", "unit_price", "net_amount", "taxable_amount", "vat_amount"}
 
 HEADER = Style(bold=True, fill="FFDDE4EE", wrap=True)
@@ -42,11 +42,12 @@ WIDTHS = {"description": 60, "name": 30, "value": 40, "brand_model": 24, "sectio
 
 
 def decimals_for(currency: str | None) -> int:
-    return 3 if (currency or "").upper() in THREE_DECIMAL_CURRENCIES else 2
+    return currency_decimals(currency)
 
 
 def money_format(currency: str | None) -> str:
-    return "#,##0." + "0" * decimals_for(currency)
+    places = decimals_for(currency)
+    return "#,##0." + "0" * places if places else "#,##0"
 
 
 def _num(v: Any) -> Decimal | None:

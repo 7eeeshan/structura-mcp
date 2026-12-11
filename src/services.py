@@ -100,6 +100,7 @@ async def run_parse(services: Services, pdf: bytes, schema: str, account: Accoun
         "needs_review": outcome.needs_review,
         "cache_hit": outcome.cache_hit,
         "warnings": outcome.warnings,
+        "region": outcome.region,
         "billing": {
             "pages_charged": 0 if charge.free else charge.pages,
             "amount_usd": 0.0 if charge.free else charge.amount_usd,

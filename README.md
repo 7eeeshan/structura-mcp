@@ -39,8 +39,13 @@ PDF ──► sha256 + schema fingerprint ──► Redis result cache ──(hi
      2. pdfplumber extract_tables()   second opinion
      3. word-geometry "virtual table" borderless tables (header words become column anchors)
      + header→field synonym matching, multi-page stitching, section headings, wrapped
-       descriptions, totals / carried-forward rows, EU & US number formats, units normalisation,
+       descriptions, totals / carried-forward rows, world number formats (1,234.56, 1.234,56,
+       1 234,56, 1'234.56, Indian 1,23,456), 70 currencies, metric/imperial/Arabic units,
        header fields (invoice no., dates, parties, VAT IDs, currency, validity, standards)
+             ▼
+   Region (src/regions.py): country, currency decimals, number style, VAT/GST check against
+   the printed rate and the country's rates, units system, BoQ standard (NRM, SMM7, CESMM,
+   POMI, MasterFormat, IS 1200...) → `region` in every result, warnings for tax mismatches
              ▼
    Pydantic v2 validation ──► confidence score (header coverage, row quality,
                               qty×rate=amount, totals reconcile, completeness, identity)
