@@ -342,3 +342,82 @@ def comparison_to_xlsx(quotes: list[SupplierQuote]) -> bytes:
         name = q.supplier.name or f"Supplier {i + 1}"
         sheets.append(line_sheet(SCHEMAS["quote"], _plain(q), taken, name=name))
     return build_xlsx(sheets)
+
+
+# ---------------------------------------------------------------------------
+# Drawing takeoff
+# ---------------------------------------------------------------------------
+def _table(name: str, taken: set[str], title: str, columns: list[tuple[str, str, float]],
+           rows: list[dict[str, Any]], total_cols: tuple[str, ...] = (), note: str | None = None) -> Sheet:
+    """columns: (key, header, width). Numbers in total_cols get a live SUM row."""
+    s = Sheet(safe_sheet_name(name, taken), widths={i: w for i, (_, _, w) in enumerate(columns)})
+    s.add(Cell(title, TITLE))
+    if note:
+        s.add(Cell(note, NOTE))
+    s.blank()
+    header = s.add(*(Cell(h, HEADER) for _, h, _ in columns))
+    s.freeze_rows, s.print_title_row = header + 1, header
+    qty = Style(num_format="#,##0.00")
+    for row in rows:
+        flag = row.get("area_matches_stated") is False
+        cells: list[Cell | None] = []
+        for key, _, _ in columns:
+            v = row.get(key)
+            if isinstance(v, list):
+                v = ", ".join(map(str, v))
+            if isinstance(v, bool):
+                v = "Yes" if v else "No"
+            num = isinstance(v, (int, float)) and not isinstance(v, bool) and key not in ("page",)
+            cells.append(Cell(v, (FLAG if flag else qty) if num and key != "count" else (FLAG if flag else Style())))
+        s.add(*cells)
+    if not rows:
+        s.add(Cell("Nothing of this kind was found.", NOTE))
+        return s
+    first, last = header + 1, len(s.rows) - 1
+    s.autofilter = (header, 0, last, len(columns) - 1)
+    if total_cols:
+        totals: list[Cell | None] = [Cell("Total", LABEL)] + [None] * (len(columns) - 1)
+        for i, (key, _, _) in enumerate(columns):
+            if key in total_cols:
+                cached = sum(float(r.get(key) or 0) for r in rows)
+                totals[i] = Cell(round(cached, 3), Style(num_format="#,##0.00", bold=True, border_top=True),
+                                 formula=f"SUM({ref(first, i)}:{ref(last, i)})")
+        s.blank()
+        s.add(*totals)
+    return s
+
+
+def takeoff_to_xlsx(result: dict[str, Any]) -> bytes:
+    """Rooms, areas, lengths and counts from /v1/takeoff, one sheet each, with live totals."""
+    pages = [p for p in result.get("pages") or [] if isinstance(p, dict)]
+    taken: set[str] = set()
+
+    def rows(kind: str) -> list[dict[str, Any]]:
+        return [{"page": p.get("page"), **r} for p in pages for r in (p.get(kind) or []) if isinstance(r, dict)]
+
+    metric = all(p.get("scale") for p in pages)
+    a, ln = ("area_m2", "length_m") if metric else ("area_mm2", "length_mm")
+    per = "perimeter_m" if metric else "perimeter_mm"
+    au, lu = ("m2", "m") if metric else ("mm2 on paper", "mm on paper")
+    sheets = [
+        _table("Sheets", taken, "Drawing sheets", [("page", "Page", 7), ("paper", "Paper", 22), ("scale", "Scale", 14),
+                                                   ("scale_source", "Scale from", 14), ("notes", "Notes", 90)],
+               [{k: p.get(k) for k in ("page", "paper", "scale", "scale_source", "notes")} for p in pages]),
+        _table("Rooms", taken, "Rooms", [("page", "Page", 7), ("name", "Room", 30), (a, f"Area ({au})", 14),
+                                         (per, f"Perimeter ({lu})", 16), ("stated_area_m2", "Area written (m2)", 16),
+                                         ("area_matches_stated", "Matches", 10)],
+               rows("rooms"), total_cols=(a,), note="Yellow rows: the measured area differs from the area written "
+                                                     "in the room."),
+        _table("Areas", taken, "Areas by layer and colour",
+               [("page", "Page", 7), ("group", "Group", 40), ("source", "From", 10), ("shapes", "Shapes", 9),
+                (a, f"Area ({au})", 14), (per, f"Perimeter ({lu})", 16)], rows("areas")),
+        _table("Lengths", taken, "Lengths by layer, colour and line weight",
+               [("page", "Page", 7), ("group", "Group", 44), ("pieces", "Pieces", 9), (ln, f"Length ({lu})", 16)],
+               rows("lengths")),
+        _table("Counts", taken, "Symbol counts", [("page", "Page", 7), ("symbol", "Symbol", 9), ("count", "Count", 9),
+                                                  ("layer", "Layer", 20), ("colors", "Colours", 20),
+                                                  ("size_mm_on_paper", "Size on paper (mm)", 18)], rows("counts")),
+        _table("Tags", taken, "Tags (door, window and other marks)",
+               [("page", "Page", 7), ("tag", "Tag", 12), ("count", "Count", 9)], rows("tags")),
+    ]
+    return build_xlsx(sheets)

@@ -33,6 +33,7 @@
   tr.bad td { background:rgba(248,81,73,.12); }
   td.best { color:var(--ok); font-weight:700; }
   h2 { font-size:18px; margin:0 0 4px; }
+  h3 { font-size:15px; margin:18px 0 6px; }
   .actions { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
 </style>
 </head>
@@ -40,7 +41,7 @@
 <main>
   <a class="brand" href="/">StructuraMCP</a>
   <h1>Turn construction PDFs into Excel</h1>
-  <p class="muted">Upload a Bill of Quantities, supplier quotes or invoices. You get every line item as a table, with qty &times; rate checks and total checks, ready to open in Excel. Works with R.O./Bz. columns and 3-decimal amounts.</p>
+  <p class="muted">Upload a Bill of Quantities, supplier quotes, invoices or CAD drawing PDFs. You get every line item as a table, with qty &times; rate checks and total checks, ready to open in Excel. Works with R.O./Bz. columns and 3-decimal amounts.</p>
 
   <div class="panel">
     <div class="row">
@@ -53,7 +54,11 @@
           <option value="quote">Supplier quotation</option>
           <option value="invoice">Invoice / tax invoice</option>
           <option value="spec_sheet">Technical data sheet</option>
+          <option value="takeoff">Drawing takeoff (measure CAD plans)</option>
         </select>
+      </label>
+      <label id="scalewrap" style="display:none">Drawing scale (optional)
+        <input id="scale" type="text" placeholder="read from the sheet, or e.g. 1:100">
       </label>
       <label>PDF files (one or more)
         <input id="files" type="file" accept="application/pdf,.pdf" multiple>
@@ -117,17 +122,61 @@ async function downloadXlsx(url, payload, name) {
 }
 function baseName(name) { return name.replace(/\.pdf$/i, ""); }
 
+function failure(r, data) {
+  const e = data.error || data;
+  if (r.status === 402) return new Error("No pages left on this key (" + (e.pages_required || "?") + " needed). Ask us to top up your balance.");
+  if (r.status === 401 || r.status === 403) return new Error("This access key wasn't accepted. Check it and try again.");
+  return new Error((e.message || "The server couldn't read this file.") + (e.hint ? " " + e.hint : ""));
+}
+
+async function readTakeoff(file, key, scale) {
+  const body = new FormData();
+  body.append("file", file);
+  if (scale) body.append("scale", scale);
+  const r = await fetch("/v1/takeoff", { method:"POST", headers:{ "Authorization":"Bearer " + key }, body });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw failure(r, data);
+  return data;
+}
+
+function miniTable(title, cols, rows) {
+  if (!rows.length) return "";
+  return `<h3>${esc(title)}</h3><div class="tablewrap"><table><thead><tr>${cols.map(c => `<th>${esc(c[1])}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr class="${r.area_matches_stated === false ? "bad" : ""}">${cols.map(c => `<td class="${typeof r[c[0]] === "number" ? "num" : ""}">${esc(fmt(Array.isArray(r[c[0]]) ? r[c[0]].join(", ") : r[c[0]]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+function renderTakeoff(name, result) {
+  const card = document.createElement("div");
+  card.className = "panel";
+  const parts = (result.pages || []).map(p => {
+    const metric = !!p.scale;
+    const a = metric ? "area_m2" : "area_mm2", l = metric ? "length_m" : "length_mm", per = metric ? "perimeter_m" : "perimeter_mm";
+    const au = metric ? "m²" : "mm² on paper", lu = metric ? "m" : "mm on paper";
+    return `<h3>Page ${esc(p.page)}: ${esc(p.paper)}, scale ${esc(p.scale || "not found")}${p.scale_source ? " (" + esc(p.scale_source) + ")" : ""}</h3>
+      ${(p.notes || []).map(n => `<div class="warn">${esc(n)}</div>`).join("")}
+      ${miniTable("Rooms", [["name","Room"],[a,"Area " + au],[per,"Perimeter " + lu],["stated_area_m2","Area written"]], p.rooms || [])}
+      ${miniTable("Areas by layer and colour", [["group","Group"],["shapes","Shapes"],[a,"Area " + au]], (p.areas || []).slice(0, 12))}
+      ${miniTable("Lengths by layer, colour and line weight", [["group","Group"],["pieces","Pieces"],[l,"Length " + lu]], (p.lengths || []).slice(0, 12))}
+      ${miniTable("Symbol counts", [["symbol","Symbol"],["count","Count"],["layer","Layer"],["colors","Colour"],["size_mm_on_paper","Size (mm)"]], p.counts || [])}
+      ${miniTable("Tags", [["tag","Tag"],["count","Count"]], p.tags || [])}`;
+  }).join("");
+  const left = result.billing && result.billing.credit_balance_pages !== undefined ? `<span class="chip muted">Pages left: ${esc(result.billing.credit_balance_pages)}</span>` : "";
+  card.innerHTML = `<h2>${esc(name)}</h2><div class="chips"><span class="chip">${(result.pages || []).length} sheet(s) measured</span>${left}</div>
+    <div class="actions"><button data-k="xlsx">Download Excel</button><button class="ghost" data-k="json">Download JSON</button></div>${parts}`;
+  card.querySelector('[data-k="xlsx"]').onclick = async () => {
+    try { await downloadXlsx("/v1/export/xlsx/takeoff", result, baseName(name) + "-takeoff.xlsx"); }
+    catch (e) { setMsg(`${name}: ${e.message}`, "err"); }
+  };
+  card.querySelector('[data-k="json"]').onclick = () => download(baseName(name) + "-takeoff.json", JSON.stringify(result, null, 2), "application/json");
+  $("results").prepend(card);
+}
+
 async function readOne(file, schema, key) {
   const body = new FormData();
   body.append("file", file); body.append("schema", schema); body.append("output_format", "json");
   const r = await fetch("/v1/parse", { method:"POST", headers:{ "Authorization":"Bearer " + key }, body });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    const e = data.error || data;
-    if (r.status === 402) throw new Error("No pages left on this key (" + (e.pages_required || "?") + " needed). Ask us to top up your balance.");
-    if (r.status === 401 || r.status === 403) throw new Error("This access key wasn't accepted. Check it and try again.");
-    throw new Error((e.message || "The server couldn't read this file.") + (e.hint ? " " + e.hint : ""));
-  }
+  if (!r.ok) throw failure(r, data);
   return data;
 }
 
@@ -173,6 +222,8 @@ async function render(entry) {
   $("results").prepend(card);
 }
 
+$("schema").addEventListener("change", () => { $("scalewrap").style.display = $("schema").value === "takeoff" ? "" : "none"; });
+
 $("go").onclick = async () => {
   const key = keyInput.value.trim();
   const files = [...$("files").files];
@@ -185,6 +236,11 @@ $("go").onclick = async () => {
   for (const file of files) {
     setMsg(`Reading ${file.name} (${done + 1} of ${files.length})...`);
     try {
+      if (schema === "takeoff") {
+        renderTakeoff(file.name, await readTakeoff(file, key, $("scale").value.trim()));
+        done++;
+        continue;
+      }
       const result = await readOne(file, schema, key);
       const entry = { name: file.name, schema, result };
       parsed.push(entry);

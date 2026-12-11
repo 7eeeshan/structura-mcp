@@ -112,3 +112,51 @@ async def run_parse(services: Services, pdf: bytes, schema: str, account: Accoun
     if output_format in ("csv", "both"):
         result["csv"] = to_csv(spec, outcome.document)
     return result
+
+
+def _takeoff_sync(pdf: bytes, max_pages: int, scale: str | None, pages: list[int] | None) -> dict[str, Any]:
+    from src.takeoff.vector import takeoff
+
+    with open_pdf(pdf, max_pages) as doc:
+        return takeoff(doc, scale=scale, pages=pages)
+
+
+async def run_takeoff(services: Services, pdf: bytes, account: Account, scale: str | None = None,
+                      pages: list[int] | None = None) -> dict[str, Any]:
+    """Measure a vector drawing: validate -> count pages -> charge -> measure (refund on failure) -> meter."""
+    import asyncio
+
+    from src.takeoff.vector import parse_scale
+
+    if scale and parse_scale(scale) is None:
+        raise AgentError("invalid_scale", f"Couldn't read the scale '{scale}'.",
+                         "Use a form like 1:100, 1:50 or 1/4\" = 1'-0\", or leave it out to read it from the drawing.")
+    try:
+        total_pages = count_pages(pdf, services.settings)
+    except ExtractionError as exc:
+        raise AgentError(exc.code, exc.message, exc.hint) from exc
+    chosen = [p for p in (pages or []) if 1 <= p <= total_pages]
+    if pages and not chosen:
+        raise AgentError("invalid_pages", f"The drawing has {total_pages} page(s); none of {pages} exist.",
+                         "Leave 'pages' out to measure every page.")
+    charged_pages = len(chosen) or total_pages
+    sha = sha256_bytes(pdf)
+    charge = await services.billing.charge(account, charged_pages, f"{sha}:{','.join(map(str, chosen))}",
+                                           "drawing_takeoff")
+    try:
+        result = await asyncio.to_thread(_takeoff_sync, pdf, services.settings.max_pages, scale, chosen or None)
+    except ExtractionError as exc:
+        await services.billing.refund(charge)
+        raise AgentError(exc.code, exc.message, exc.hint) from exc
+    except Exception:
+        await services.billing.refund(charge)
+        raise
+    await services.billing.record_usage(charge, 0.0, 0, False)
+    result["sha256"] = sha
+    result["billing"] = {
+        "pages_charged": 0 if charge.free else charge.pages,
+        "amount_usd": 0.0 if charge.free else charge.amount_usd,
+        "repeat_within_24h_free": charge.free,
+        "credit_balance_pages": charge.balance_after,
+    }
+    return result

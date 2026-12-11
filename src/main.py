@@ -38,11 +38,11 @@ from src.extractors.pipeline import PIPELINE_VERSION
 from src.idle import IdleMiddleware, IdleTracker, make_idle_hook
 from src.mcp_tools import TOOL_NAMES, mcp
 from src.schemas import resolve_schema, schema_catalog
-from src.services import Services, get_services, run_parse
+from src.services import Services, get_services, run_parse, run_takeoff
 
 logger = logging.getLogger("structura")
 ROOT = Path(__file__).resolve().parent.parent
-PAID_PATHS = ("/v1/parse",)
+PAID_PATHS = ("/v1/parse", "/v1/takeoff")
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +131,19 @@ class CreateKeyRequest(BaseModel):
     credits: int = Field(0, ge=0)
     monthly_llm_cap_usd: float | None = Field(None, ge=0)
     stripe_customer_id: str | None = None
+
+
+def _page_list(text: str | None) -> list[int] | None:
+    """'1,3-5' -> [1, 3, 4, 5]."""
+    if not text or not text.strip():
+        return None
+    out: list[int] = []
+    for part in text.replace(" ", "").split(","):
+        lo, _, hi = part.partition("-")
+        if not lo.isdigit() or (hi and not hi.isdigit()):
+            raise AgentError("invalid_pages", f"Couldn't read the pages '{text}'.", "Use a form like 1,3-5.")
+        out.extend(range(int(lo), int(hi or lo) + 1)[:500])
+    return sorted(set(out))
 
 
 # ---------------------------------------------------------------------------
@@ -299,6 +312,19 @@ def create_app(services: Services | None = None) -> FastAPI:
         result = await run_parse(svc, data, schema_name, account, output_format, allow_llm)
         return _respond(result, output_format)
 
+    @app.post("/v1/takeoff", tags=["takeoff"],
+              summary="Measure a vector drawing PDF: rooms, areas, lengths, symbol counts and tags")
+    async def takeoff_upload(
+        file: UploadFile = File(..., description="A drawing PDF exported from CAD (not a scan)"),
+        scale: str | None = Form(None, description="e.g. 1:100 or 1/4\" = 1'-0\". Leave out to read it from the sheet."),
+        pages: str | None = Form(None, description="Pages to measure, e.g. '1,3-4'. Leave out for all."),
+        account: Account = Depends(current_account),
+        svc: Services = Depends(services_dep),
+    ) -> dict[str, Any]:
+        data = await file.read()
+        check_size(data, svc.settings)
+        return await run_takeoff(svc, data, account, scale or None, _page_list(pages))
+
     @app.post("/v1/parse/url", tags=["parse"], summary="Parse a PDF given by URL or base64 (JSON body)")
     async def parse_reference(
         body: ParseByReference,
@@ -363,6 +389,16 @@ def create_app(services: Services | None = None) -> FastAPI:
         models = [_validated(SupplierQuote, q, "Send the 'document' objects returned for schema=quote.") for q in quotes]
         return Response(comparison_to_xlsx(models), media_type=xlsx_type,  # type: ignore[arg-type]
                         headers={"Content-Disposition": 'attachment; filename="quote-comparison.xlsx"'})
+
+    @app.post("/v1/export/xlsx/takeoff", tags=["export"], summary="Excel workbook of a drawing takeoff (free)",
+              response_class=Response, responses={200: {"content": {xlsx_type: {}}}})
+    async def export_takeoff_xlsx(result: dict[str, Any]) -> Response:
+        from src.exports.xlsx_export import takeoff_to_xlsx
+
+        if not isinstance(result.get("pages"), list):
+            raise AgentError("invalid_request", "This isn't a takeoff result.", "Send the JSON returned by /v1/takeoff.")
+        return Response(takeoff_to_xlsx(result), media_type=xlsx_type,
+                        headers={"Content-Disposition": 'attachment; filename="drawing-takeoff.xlsx"'})
 
     @app.post("/v1/compare/quotes", tags=["validate"], summary="Compare parsed supplier quotes (free)")
     async def compare_quotes_route(quotes: list[dict[str, Any]]) -> dict[str, Any]:

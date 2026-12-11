@@ -184,4 +184,4 @@ def test_export_endpoints(services) -> None:
         assert client.post("/v1/export/xlsx/compare", json=quotes[:1]).status_code in (400, 422)
 
         page = client.get("/app").text
-        assert "/v1/export/xlsx" in page and "/v1/export/xlsx/compare" in page
+        assert "/v1/export/xlsx" in page and "/v1/export/xlsx/compare" in page and "/v1/takeoff" in page

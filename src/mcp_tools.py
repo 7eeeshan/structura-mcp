@@ -23,7 +23,7 @@ from src.errors import AgentError, from_exception, payload
 from src.schemas import SCHEMAS, resolve_schema, schema_catalog, strip_computed
 from src.schemas.boq import BillOfQuantities
 from src.schemas.quote import SupplierQuote, compare_quotes
-from src.services import get_services, run_parse
+from src.services import get_services, run_parse, run_takeoff
 
 INSTRUCTIONS = """\
 StructuraMCP converts messy multi-page PDFs (construction Bills of Quantities, supplier
@@ -35,6 +35,7 @@ pdf_url (public https link to the PDF) or pdf_base64. Check `confidence` and
 check arithmetic (qty x rate = amount) and totals of a BoQ you produced or edited.
 Billing: $0.08 per parsed page; re-parsing the same document+schema within 24h is free.
 No API key yet? POST /v1/keys with {"email": "..."} on this server returns one with free trial pages.
+For drawings, takeoff_drawing measures rooms, areas, lengths and symbol counts at the sheet's scale.
 Errors are JSON with `code` and `hint` - follow the hint and retry.
 """
 
@@ -92,6 +93,37 @@ async def parse_document(
         account = await services.billing.resolve_account(api_key, proof)
         pdf = await fetch_pdf(pdf_url, services.settings) if pdf_url else decode_base64_pdf(pdf_base64 or "", services.settings)
         return await run_parse(services, pdf, schema, account, output_format, allow_llm)
+    except Exception as exc:
+        raise _tool_error(exc) from exc
+
+
+@mcp.tool(
+    annotations={"title": "Measure a drawing (quantity takeoff)", "readOnlyHint": True, "openWorldHint": True},
+    tags={"takeoff", "billing:per-page"},
+)
+async def takeoff_drawing(
+    pdf_url: Annotated[str | None, Field(description="Public http(s) URL of a CAD-exported drawing PDF")] = None,
+    pdf_base64: Annotated[str | None, Field(description="The drawing PDF, base64-encoded")] = None,
+    scale: Annotated[str | None, Field(description="e.g. 1:100 or 1/4\" = 1'-0\"; omit to read it from the sheet")] = None,
+    pages: Annotated[list[int] | None, Field(description="1-based pages to measure; omit for all")] = None,
+) -> dict[str, Any]:
+    """Measure a vector drawing: rooms (area, perimeter, check against written area), areas by
+    layer/colour, lengths by layer/colour/line weight, repeated symbol counts and tag counts
+    (D1, W02). Reads the scale from the title block, including '1:100 @ A1' printed on A3.
+    Billed per measured page like parse_document. Scanned drawings are reported, not measured.
+    """
+    from src.documents import decode_base64_pdf, fetch_pdf
+
+    services = get_services()
+    try:
+        if bool(pdf_url) == bool(pdf_base64):
+            raise AgentError("missing_document" if not pdf_url else "ambiguous_document",
+                             "Provide exactly one of pdf_url or pdf_base64.",
+                             "Pass pdf_url for a public link, otherwise pdf_base64 with the file contents.")
+        api_key, proof = _credentials()
+        account = await services.billing.resolve_account(api_key, proof)
+        pdf = await fetch_pdf(pdf_url, services.settings) if pdf_url else decode_base64_pdf(pdf_base64 or "", services.settings)
+        return await run_takeoff(services, pdf, account, scale, pages)
     except Exception as exc:
         raise _tool_error(exc) from exc
 
@@ -163,5 +195,5 @@ async def compare_supplier_quotes(
     return json.loads(compare_quotes(models).model_dump_json())
 
 
-TOOL_NAMES = ["parse_document", "validate_boq_schema", "list_schemas", "compare_supplier_quotes"]
+TOOL_NAMES = ["parse_document", "takeoff_drawing", "validate_boq_schema", "list_schemas", "compare_supplier_quotes"]
 assert set(SCHEMAS) >= {"boq", "invoice", "quote"}
