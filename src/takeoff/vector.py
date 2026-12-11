@@ -385,8 +385,9 @@ def _lines(page: pymupdf.Page) -> list[tuple[str, Pt]]:
 
 
 def _is_title_text(text: str) -> bool:
-    low = text.lower().strip(" :.")
-    return low in TITLE_WORDS or any(low.startswith(w + " ") for w in ("scale", "date", "drawing", "project", "rev"))
+    low = text.lower().strip(" :.|[]()_-")  # a scan often reads the title block's frame as | or [
+    return low in TITLE_WORDS or any(low.startswith(w + " ") for w in
+                                     ("scale", "date", "drawing", "project", "rev", "dwg", "sheet", "drawn", "checked"))
 
 
 SHORT_ROOM_NAMES = {"WC", "W.C", "W.C.", "WC.", "MEP", "IT"}
@@ -578,7 +579,21 @@ def _scanned_page(page: pymupdf.Page, result: PageTakeoff, given_scale: Scale | 
     scale = given_scale
     if scale is None:
         long_mm = max(page.rect.width, page.rect.height) * 25.4 / 72
-        scale, scale_notes = find_scale("\n".join(ln.text for ln in lines), long_mm)
+        # Prefer a scale read as written; then the title block read again close up; only then
+        # a scale pieced together from a misread ('Scale 150' may be 1:50 or 1:150).
+        first = [ln.text for ln in lines]
+        scale, scale_notes = find_scale("\n".join(first), long_mm)
+        if scale is None:
+            try:
+                closer = raster.ocr_title_block(page, lines, angle)
+            except (RuntimeError, OSError, subprocess.TimeoutExpired):
+                closer = []
+            for texts, repair in ((closer, False), (closer, True), (first, True)):
+                if texts:
+                    scale, scale_notes = find_scale(
+                        "\n".join(raster.scale_reading(t) if repair else t for t in texts), long_mm)
+                if scale is not None:
+                    break
         result.notes = [n for n in result.notes if "scale" not in n.lower()] + scale_notes
         if scale is not None:
             scale.source = "scan"

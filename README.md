@@ -263,6 +263,22 @@ Listing copy:
 `output_format=csv` returns `text/csv` with `X-Structura-Confidence`, `X-Structura-Method`,
 `X-Structura-Pages-Charged` and `X-Structura-Needs-Review` headers.
 
+### Scanned drawing accuracy
+
+Measured on 250 generated floor plans (solid, grey and double-line walls; 1:50 to 1:200; 150 to 300 dpi; tilted up to about 2°; scanner noise; unnamed rooms and busy plans).
+The last 100 plans were never used while tuning. Run it yourself with `uv run python scripts/scan_accuracy.py --start 200 --plans 100`.
+
+| On 100 never-seen plans | Result |
+|---|---|
+| Scale read from the title block | 98% |
+| Named rooms found | 97% |
+| Room areas within 1% / 2% / 5% | 88% / 97% / 99.4% |
+| Rooms marked confident (0.8 or more) within 5% | 100% |
+| Rooms flagged low confidence for review | 17% |
+| Median time per page | about 2.5 s alone on one CPU |
+
+A room the reader is unsure of gets a low confidence, so check flagged rooms before relying on them.
+
 ### Actionable errors
 
 Every error is JSON an agent can act on:
