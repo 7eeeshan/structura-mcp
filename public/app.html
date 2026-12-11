@@ -81,6 +81,7 @@ keyInput.addEventListener("change", () => localStorage.setItem("structura_key", 
 const parsed = [];        // {name, schema, result}
 const columnsCache = {};
 let lastComparison = null;
+let lastQuotes = null;
 
 const LABELS = { item_code:"Item", description:"Description", name:"Property", value:"Value", unit:"Unit", qty:"Qty",
   rate:"Rate", amount:"Amount", unit_price:"Unit price", net_amount:"Amount", vat_rate:"VAT %", hs_code:"HS code",
@@ -106,6 +107,12 @@ function download(name, text, type) {
   const bom = type.startsWith("text/csv") ? "\uFEFF" : "";  // BOM so Excel opens Arabic and symbols correctly
   const blob = new Blob([bom + text], { type });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function downloadXlsx(url, payload, name) {
+  const r = await fetch(url, { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify(payload) });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error((d.error || d).message || "The Excel file couldn't be made."); }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 function baseName(name) { return name.replace(/\.pdf$/i, ""); }
@@ -150,9 +157,13 @@ async function render(entry) {
       ${result.billing && result.billing.credit_balance_pages !== undefined ? `<span class="chip muted">Pages left: ${esc(result.billing.credit_balance_pages)}</span>` : ""}
     </div>
     ${(result.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join("")}
-    <div class="actions"><button class="ghost" data-k="csv">Download Excel (CSV)</button><button class="ghost" data-k="json">Download JSON</button></div>
+    <div class="actions"><button data-k="xlsx">Download Excel</button><button class="ghost" data-k="csv">Download CSV</button><button class="ghost" data-k="json">Download JSON</button></div>
     <div class="tablewrap"><table><thead><tr>${cols.map(c => `<th>${esc(LABELS[c] || c)}</th>`).join("")}</tr></thead>
     <tbody>${items.map(i => `<tr class="${i.arithmetic_ok === false ? "bad" : ""}">${cols.map(c => `<td class="${NUMERIC.has(c) ? "num" : ""}">${esc(fmt(i[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  card.querySelector('[data-k="xlsx"]').onclick = async () => {
+    try { await downloadXlsx("/v1/export/xlsx", { schema, document: result.document }, baseName(name) + ".xlsx"); }
+    catch (e) { setMsg(`${name}: ${e.message}`, "err"); }
+  };
   card.querySelector('[data-k="csv"]').onclick = async () => {
     const all = await columns(schema);
     const lines = [all.map(c => csvCell(LABELS[c] || c)).join(",")].concat(items.map(i => all.map(c => csvCell(i[c])).join(",")));
@@ -201,6 +212,7 @@ $("cmp").onclick = async () => {
   const data = await r.json();
   if (!r.ok) { $("cmpout").innerHTML = `<div class="err">${esc((data.error || data).message || "Comparison failed.")}</div>`; return; }
   lastComparison = data;
+  lastQuotes = quotes;
   const suppliers = Object.keys(data.supplier_totals);
   $("cmpout").innerHTML = `
     ${data.currency_mismatch ? '<div class="warn">The quotes are in different currencies; convert before comparing totals.</div>' : ""}
@@ -214,15 +226,10 @@ $("cmp").onclick = async () => {
   $("cmpcsv").style.display = "";
 };
 
-$("cmpcsv").onclick = () => {
-  if (!lastComparison) return;
-  const suppliers = Object.keys(lastComparison.supplier_totals);
-  const lines = [["Item","Description",...suppliers.map(s => s + " unit price"),"Cheapest"].map(csvCell).join(",")];
-  for (const row of lastComparison.rows) {
-    lines.push([row.key, row.description, ...suppliers.map(s => { const o = row.offers.find(x => x.supplier === s); return o ? o.unit_price : ""; }), row.best_supplier || ""].map(csvCell).join(","));
-  }
-  lines.push(["", "Total", ...suppliers.map(s => lastComparison.supplier_totals[s] ?? ""), lastComparison.cheapest_supplier || ""].map(csvCell).join(","));
-  download("quote-comparison.csv", lines.join("\r\n"), "text/csv;charset=utf-8");
+$("cmpcsv").onclick = async () => {
+  if (!lastQuotes) return;
+  try { await downloadXlsx("/v1/export/xlsx/compare", lastQuotes, "quote-comparison.xlsx"); }
+  catch (e) { $("cmpout").insertAdjacentHTML("afterbegin", `<div class="err">${esc(e.message)}</div>`); }
 };
 </script>
 </body>

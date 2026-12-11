@@ -110,6 +110,13 @@ class ParseByReference(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class ExportRequest(BaseModel):
+    schema_name: str = Field(..., alias="schema", description="boq | invoice | quote | spec_sheet")
+    document: dict[str, Any] = Field(..., description="The 'document' object returned by /v1/parse")
+
+    model_config = {"populate_by_name": True}
+
+
 class CheckoutRequest(BaseModel):
     pages: int = Field(..., ge=10, le=1_000_000, description="Number of page credits to buy")
 
@@ -316,6 +323,46 @@ def create_app(services: Services | None = None) -> FastAPI:
         from src.mcp_tools import validate_boq_schema
 
         return await validate_boq_schema.fn(document) if hasattr(validate_boq_schema, "fn") else await validate_boq_schema(document)
+
+    xlsx_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    def _validated(model: type[BaseModel], document: dict[str, Any], hint: str) -> BaseModel:
+        from pydantic import ValidationError
+
+        from src.schemas import strip_computed
+
+        try:
+            return model.model_validate(strip_computed(document))
+        except ValidationError as exc:
+            raise AgentError("invalid_request", f"The document failed validation: {exc.errors()[0]['msg']}",
+                             hint) from exc
+
+    @app.post("/v1/export/xlsx", tags=["export"], summary="Turn a parsed document into an Excel workbook (free)",
+              response_class=Response, responses={200: {"content": {xlsx_type: {}}}})
+    async def export_xlsx(body: ExportRequest) -> Response:
+        from src.exports.xlsx_export import document_to_xlsx
+
+        spec = resolve_schema(body.schema_name)
+        if spec is None:
+            from src.errors import schema_suggestion
+
+            raise AgentError("unsupported_schema", f"Unknown schema '{body.schema_name}'.",
+                             "GET /v1/schemas and use one of valid_schemas.", **schema_suggestion(body.schema_name))
+        model = _validated(spec.root_model, body.document, f"Send the 'document' object returned for schema={spec.name}.")
+        return Response(document_to_xlsx(spec, model), media_type=xlsx_type,
+                        headers={"Content-Disposition": f'attachment; filename="structura-{spec.name}.xlsx"'})
+
+    @app.post("/v1/export/xlsx/compare", tags=["export"], summary="Excel comparison of parsed supplier quotes (free)",
+              response_class=Response, responses={200: {"content": {xlsx_type: {}}}})
+    async def export_comparison_xlsx(quotes: list[dict[str, Any]]) -> Response:
+        from src.exports.xlsx_export import comparison_to_xlsx
+        from src.schemas.quote import SupplierQuote
+
+        if len(quotes) < 2:
+            raise AgentError("invalid_request", "Provide at least two quotes.", "POST a JSON array of quote documents.")
+        models = [_validated(SupplierQuote, q, "Send the 'document' objects returned for schema=quote.") for q in quotes]
+        return Response(comparison_to_xlsx(models), media_type=xlsx_type,  # type: ignore[arg-type]
+                        headers={"Content-Disposition": 'attachment; filename="quote-comparison.xlsx"'})
 
     @app.post("/v1/compare/quotes", tags=["validate"], summary="Compare parsed supplier quotes (free)")
     async def compare_quotes_route(quotes: list[dict[str, Any]]) -> dict[str, Any]:

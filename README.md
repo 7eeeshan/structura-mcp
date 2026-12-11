@@ -243,6 +243,8 @@ Listing copy:
 | `POST /v1/parse/url` | key or proof | JSON: `schema` + `pdf_url` or `pdf_base64` |
 | `POST /v1/validate/boq` | – | Validate a BoQ document |
 | `POST /v1/compare/quotes` | – | Compare parsed quotes |
+| `POST /v1/export/xlsx` | – | Excel workbook from a parsed document: sections, live subtotals, qty × rate checks |
+| `POST /v1/export/xlsx/compare` | – | Excel comparison of parsed quotes, one sheet per supplier |
 | `GET /v1/usage?month=YYYY-MM` | key | Pages, amount, cache hits, LLM pages, balance |
 | `POST /v1/credits/checkout` | key | Stripe Checkout URL for page credits |
 | `POST /billing/stripe/webhook` | Stripe signature | Credits, suspension / reactivation |

@@ -24,6 +24,7 @@ Base URL: {BASE_URL}
 - POST /v1/parse/url  (JSON: {"schema": "boq", "pdf_url": "https://..."} or {"schema": "invoice", "pdf_base64": "..."})
 - GET  /v1/schemas, GET /v1/schemas/{name}
 - POST /v1/validate/boq, POST /v1/compare/quotes  (free)
+- POST /v1/export/xlsx {schema, document} -> Excel workbook with live totals; POST /v1/export/xlsx/compare [quotes] -> comparison workbook  (free)
 - POST /v1/keys {"email": "..."}  (free API key with trial pages)
 - GET  /v1/usage, POST /v1/credits/checkout {"pages": 500}
 

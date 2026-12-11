@@ -1,0 +1,344 @@
+"""Turn parsed documents into working Excel workbooks.
+
+A BoQ becomes a priced bill with section headings, live section and grand totals
+(SUBTOTAL formulas), a "Qty x Rate" check column and the stated totals beside the
+computed ones. Unpriced lines get a live Amount formula, so a contractor can type
+rates straight into the sheet. Quotes, invoices and spec sheets get a formatted
+line table plus a Details sheet; several quotes can be exported side by side.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from pydantic import BaseModel
+
+from src.exports.xlsx_writer import Cell, Sheet, Style, build_xlsx, ref, safe_sheet_name
+from src.schemas import SchemaSpec
+from src.schemas.quote import QuoteComparison, SupplierQuote, compare_quotes
+
+THREE_DECIMAL_CURRENCIES = {"OMR", "KWD", "BHD", "JOD", "TND", "LYD", "IQD"}
+MONEY_FIELDS = {"rate", "amount", "unit_price", "net_amount", "taxable_amount", "vat_amount"}
+
+HEADER = Style(bold=True, fill="FFDDE4EE", wrap=True)
+TITLE = Style(bold=True, size=14)
+LABEL = Style(bold=True)
+WRAP = Style(wrap=True)
+SECTION = Style(bold=True, fill="FFF1F4F8")
+NOTE = Style(italic=True, color="FF666666")
+FLAG = Style(fill="FFFFE7A8")
+GOOD = Style(fill="FFD9F2DC")
+
+LABELS = {
+    "item_code": "Item", "description": "Description", "unit": "Unit", "qty": "Qty", "rate": "Rate",
+    "amount": "Amount", "unit_price": "Unit price", "net_amount": "Net amount", "vat_rate": "VAT %",
+    "hs_code": "HS code", "country_of_origin": "Origin", "brand_model": "Brand / model",
+    "lead_time_days": "Lead time (days)", "page": "Page", "section": "Section", "name": "Attribute",
+    "value": "Value", "arithmetic_ok": "Qty x price agrees",
+}
+WIDTHS = {"description": 60, "name": 30, "value": 40, "brand_model": 24, "section": 24, "item_code": 10,
+          "country_of_origin": 14, "hs_code": 12, "lead_time_days": 12}
+
+
+def decimals_for(currency: str | None) -> int:
+    return 3 if (currency or "").upper() in THREE_DECIMAL_CURRENCIES else 2
+
+
+def money_format(currency: str | None) -> str:
+    return "#,##0." + "0" * decimals_for(currency)
+
+
+def _num(v: Any) -> Decimal | None:
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        return Decimal(str(v))
+    except Exception:  # noqa: BLE001 - anything non-numeric is simply "no value"
+        return None
+
+
+def _q(v: Decimal, currency: str | None) -> Decimal:
+    return v.quantize(Decimal(1).scaleb(-decimals_for(currency)))
+
+
+def _details_sheet(document: dict[str, Any], skip: str, taken: set[str], title: str = "Details") -> Sheet:
+    """Header fields (supplier, numbers, dates, terms, totals) as a two-column list."""
+    sheet = Sheet(safe_sheet_name(title, taken), widths={0: 28, 1: 60}, landscape=False)
+    for key, value in document.items():
+        if key == skip or isinstance(value, list) and not value:
+            continue
+        label = key.replace("_", " ").capitalize()
+        if isinstance(value, dict):
+            for sub, v in value.items():
+                if v not in (None, ""):
+                    sheet.add(Cell(f"{label}: {sub.replace('_', ' ')}", LABEL), Cell(v, WRAP))
+        elif isinstance(value, list):
+            for entry in value:
+                text = ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in entry.items() if v is not None) \
+                    if isinstance(entry, dict) else str(entry)
+                sheet.add(Cell(label, LABEL), Cell(text, WRAP))
+        elif value is not None:
+            sheet.add(Cell(label, LABEL), Cell(value, WRAP))
+    if not sheet.rows:
+        sheet.add(Cell("No header details were found in this document.", NOTE))
+    return sheet
+
+
+# ---------------------------------------------------------------------------
+# Bill of Quantities
+# ---------------------------------------------------------------------------
+def boq_sheet(document: dict[str, Any], taken: set[str], name: str = "BoQ") -> Sheet:
+    currency = document.get("currency")
+    money = Style(num_format=money_format(currency))
+    money_bold = Style(num_format=money_format(currency), bold=True, border_top=True)
+    money_flag = Style(num_format=money_format(currency), fill="FFFFE7A8")
+    s = Sheet(safe_sheet_name(name, taken),
+              widths={0: 10, 1: 60, 2: 8, 3: 11, 4: 13, 5: 15, 6: 15, 7: 13, 8: 7})
+    D, E, F, G, LAST = 3, 4, 5, 6, 8  # column indexes: Qty, Rate, Amount, Qty x Rate, Page
+
+    s.add(Cell("Bill of Quantities", TITLE))
+    for label, key in (("Project", "project_name"), ("Contractor", "contractor"), ("Currency", "currency")):
+        if document.get(key):
+            s.add(Cell(label, LABEL), Cell(document[key]))
+    s.add(Cell("Amount is the figure printed in the bill. Qty x Rate and Difference are live checks; "
+               "a yellow line means the printed amount doesn't match qty x rate.", NOTE))
+    s.blank()
+    header = s.add(*(Cell(t, HEADER) for t in
+                     ("Item", "Description", "Unit", "Qty", "Rate", "Amount", "Qty x Rate", "Difference", "Page")))
+    s.freeze_rows = header + 1
+    s.print_title_row = header
+
+    items = document.get("items") or []
+    first_item_row: int | None = None
+    section_start: int | None = None
+    current: str | None = None
+    section_cache = Decimal(0)
+    grand_cache = Decimal(0)
+
+    def close_section() -> None:
+        nonlocal section_start, section_cache
+        if section_start is not None and current:
+            last = len(s.rows) - 1
+            s.add(None, Cell(f"Total for {current}", LABEL), None, None, None,
+                  Cell(_q(section_cache, currency), money_bold,
+                       formula=f"SUBTOTAL(9,{ref(section_start, F)}:{ref(last, F)})"))
+        section_start, section_cache = None, Decimal(0)
+
+    for item in items:
+        sec = item.get("section")
+        if sec and sec != current:
+            close_section()
+            current = sec
+            s.add(None, Cell(sec, SECTION), *(Cell(None, SECTION) for _ in range(7)))
+        r = len(s.rows)
+        if first_item_row is None:
+            first_item_row = r
+        if section_start is None and current:
+            section_start = r
+        qty, rate, amount = _num(item.get("qty")), _num(item.get("rate")), _num(item.get("amount"))
+        bad = item.get("arithmetic_ok") is False
+        mstyle = money_flag if bad else money
+        row: list[Cell | None] = [Cell(item.get("item_code")), Cell(item.get("description"), WRAP),
+                                  Cell(item.get("unit")), Cell(qty), Cell(rate, money)]
+        if amount is not None:
+            row.append(Cell(amount, mstyle))
+            if qty is not None and rate is not None:
+                product = _q(qty * rate, currency)
+                row.append(Cell(product, mstyle, formula=f"{ref(r, D)}*{ref(r, E)}"))
+                row.append(Cell(amount - product, mstyle, formula=f"{ref(r, F)}-{ref(r, G)}"))
+            else:
+                row += [None, None]
+        elif qty is not None:
+            # Unpriced line: the amount fills itself in when a rate is typed.
+            cached = _q(qty * rate, currency) if rate is not None else None
+            row.append(Cell(cached, money, formula=f'IF({ref(r, E)}="","",{ref(r, D)}*{ref(r, E)})'))
+            row += [None, None]
+            amount = cached
+        else:
+            row += [None, None, None]
+        row.append(Cell(item.get("page")))
+        s.add(*row)
+        if amount is not None:
+            section_cache += amount
+            grand_cache += amount
+    close_section()
+
+    if first_item_row is None:
+        s.add(None, Cell("No line items were found in this document.", NOTE))
+        return s
+    last_row = len(s.rows) - 1
+    s.autofilter = (header, 0, last_row, LAST)
+    s.blank()
+    computed = s.add(None, Cell("Total of all lines", LABEL), None, None, None,
+                     Cell(_q(grand_cache, currency), money_bold,
+                          formula=f"SUBTOTAL(9,{ref(first_item_row, F)}:{ref(last_row, F)})"))
+    stated_rows = {}
+    for label, key in (("Subtotal printed in the bill", "stated_subtotal"),
+                       ("VAT printed in the bill", "stated_vat"),
+                       ("Total printed in the bill", "stated_total")):
+        if document.get(key) is not None:
+            stated_rows[key] = s.add(None, Cell(label, LABEL), None, None, None,
+                                     Cell(_num(document[key]), money))
+    # Lines should add up to the printed subtotal, or to the printed total when no VAT line is shown.
+    check: str | None = "stated_subtotal" if "stated_subtotal" in stated_rows else (
+        "stated_total" if "stated_total" in stated_rows and "stated_vat" not in stated_rows else None)
+    if check is not None:
+        diff = (_num(document[check]) or Decimal(0)) - _q(grand_cache, currency)
+        s.add(None, Cell("Difference: printed minus lines", LABEL), None, None, None,
+              Cell(diff, money_flag if abs(diff) > Decimal("0.005") else money,
+                   formula=f"{ref(stated_rows[check], F)}-{ref(computed, F)}"))
+    return s
+
+
+# ---------------------------------------------------------------------------
+# Quotes, invoices, spec sheets
+# ---------------------------------------------------------------------------
+_TITLES = {"quote": "Supplier quote", "invoice": "Invoice", "spec_sheet": "Spec sheet"}
+_AMOUNT_FIELD = {"quote": "amount", "invoice": "net_amount"}
+_STATED = {
+    "quote": (("Subtotal printed", "subtotal"), ("Tax printed", "tax"), ("Total printed", "total")),
+    "invoice": (("Subtotal printed", "subtotal"), ("VAT printed", "vat_total"), ("Total printed", "total")),
+}
+
+
+def line_sheet(spec: SchemaSpec, document: dict[str, Any], taken: set[str], name: str | None = None) -> Sheet:
+    currency = document.get("currency")
+    money = Style(num_format=money_format(currency))
+    money_bold = Style(num_format=money_format(currency), bold=True, border_top=True)
+    money_flag = Style(num_format=money_format(currency), fill="FFFFE7A8")
+    cols = [c for c in spec.csv_columns if c != "arithmetic_ok"]
+    has_check = "arithmetic_ok" in spec.csv_columns
+    s = Sheet(safe_sheet_name(name or _TITLES.get(spec.name, spec.name), taken),
+              widths={i: WIDTHS.get(c, 13) for i, c in enumerate(cols)})
+    s.add(Cell(_TITLES.get(spec.name, spec.name.title()), TITLE))
+    party = (document.get("supplier") or document.get("seller") or {}) if isinstance(
+        document.get("supplier") or document.get("seller"), dict) else {}
+    if party.get("name"):
+        s.add(Cell("From", LABEL), Cell(party["name"]))
+    for label, key in (("Number", "quote_number"), ("Number", "invoice_number"), ("Product", "product_name"),
+                       ("Currency", "currency")):
+        if document.get(key):
+            s.add(Cell(label, LABEL), Cell(document[key]))
+    if has_check:
+        s.add(Cell("A yellow line means qty x price doesn't match the printed amount.", NOTE))
+    s.blank()
+    header = s.add(*(Cell(LABELS.get(c, c.replace("_", " ").capitalize()), HEADER) for c in cols))
+    s.freeze_rows = header + 1
+    s.print_title_row = header
+    items = document.get(spec.line_items_field) or []
+    for item in items:
+        bad = has_check and item.get("arithmetic_ok") is False
+        row = []
+        for c in cols:
+            v = item.get(c)
+            if c in MONEY_FIELDS:
+                row.append(Cell(_num(v), money_flag if bad else money))
+            elif c in ("qty", "vat_rate"):
+                row.append(Cell(_num(v)))
+            else:
+                row.append(Cell(v, WRAP if c in ("description", "value") else Style()))
+        s.add(*row)
+    if not items:
+        s.add(Cell("No line items were found in this document.", NOTE))
+        return s
+    first, last = header + 1, len(s.rows) - 1
+    s.autofilter = (header, 0, last, len(cols) - 1)
+    amount_field = _AMOUNT_FIELD.get(spec.name)
+    if amount_field in cols:
+        ac = cols.index(amount_field)
+        lc = max(ac - 1, 0)
+        total = sum((x for x in (_num(i.get(amount_field)) for i in items) if x is not None), Decimal(0))
+        s.blank()
+        pad: list[Cell | None] = [None] * lc
+        computed = s.add(*pad, Cell("Total of all lines", LABEL),
+                         Cell(_q(total, currency), money_bold, formula=f"SUM({ref(first, ac)}:{ref(last, ac)})"))
+        stated_sub = None
+        for label, key in _STATED.get(spec.name, ()):
+            if document.get(key) is not None:
+                r = s.add(*pad, Cell(label, LABEL), Cell(_num(document[key]), money))
+                if key == "subtotal":
+                    stated_sub = r
+        if stated_sub is not None:
+            diff = (_num(document.get("subtotal")) or Decimal(0)) - _q(total, currency)
+            s.add(*pad, Cell("Difference: printed subtotal minus lines", LABEL),
+                  Cell(diff, money_flag if abs(diff) > Decimal("0.005") else money,
+                       formula=f"{ref(stated_sub, ac)}-{ref(computed, ac)}"))
+    return s
+
+
+# ---------------------------------------------------------------------------
+# Entry points
+# ---------------------------------------------------------------------------
+def _plain(document: BaseModel | dict[str, Any]) -> dict[str, Any]:
+    return document.model_dump(mode="json") if isinstance(document, BaseModel) else document
+
+
+def document_to_xlsx(spec: SchemaSpec, document: BaseModel | dict[str, Any]) -> bytes:
+    """One parsed document -> workbook with the line sheet and a Details sheet."""
+    doc = _plain(document)
+    taken: set[str] = set()
+    main = boq_sheet(doc, taken) if spec.name == "boq" else line_sheet(spec, doc, taken)
+    return build_xlsx([main, _details_sheet(doc, spec.line_items_field, taken)])
+
+
+def comparison_sheet(comparison: QuoteComparison, quotes: list[SupplierQuote], taken: set[str]) -> Sheet:
+    currencies = {q.currency for q in quotes if q.currency}
+    currency = next(iter(currencies)) if len(currencies) == 1 else None
+    money = Style(num_format=money_format(currency))
+    money_best = Style(num_format=money_format(currency), fill="FFD9F2DC", bold=True)
+    money_bold = Style(num_format=money_format(currency), bold=True, border_top=True)
+    suppliers = list(comparison.supplier_totals)
+    n = len(suppliers)
+    low_col, best_col, gap_col = 2 + n, 3 + n, 4 + n
+    s = Sheet(safe_sheet_name("Comparison", taken),
+              widths={0: 10, 1: 50, **{2 + i: 16 for i in range(n)}, low_col: 14, best_col: 20, gap_col: 14})
+    s.add(Cell("Quote comparison: unit prices", TITLE))
+    if comparison.currency_mismatch:
+        s.add(Cell("These quotes use different currencies, so the prices aren't directly comparable.",
+                   Style(bold=True, color="FF9C0006")))
+    elif currency:
+        s.add(Cell("Currency", LABEL), Cell(currency))
+    s.add(Cell("Green marks the lowest unit price on each line. Spread is highest minus lowest.", NOTE))
+    s.blank()
+    header = s.add(Cell("Item", HEADER), Cell("Description", HEADER), *(Cell(x, HEADER) for x in suppliers),
+                   Cell("Lowest", HEADER), Cell("Lowest from", HEADER), Cell("Spread", HEADER))
+    s.freeze_rows = header + 1
+    s.print_title_row = header
+    for row in comparison.rows:
+        r = len(s.rows)
+        prices = {o.supplier: o.unit_price for o in row.offers}
+        present = [p for p in prices.values() if p is not None]
+        low = min(present) if present else None
+        cells: list[Cell | None] = [Cell(row.key), Cell(row.description, WRAP)]
+        for sup in suppliers:
+            p = prices.get(sup)
+            cells.append(Cell(p, money_best if p is not None and p == low and len(present) > 1 else money))
+        rng = f"{ref(r, 2)}:{ref(r, 1 + n)}"
+        cells.append(Cell(low if low is not None else "", money,
+                          formula=f'IF(COUNT({rng})=0,"",MIN({rng}))'))
+        cells.append(Cell(row.best_supplier))
+        spread = (max(present) - low) if present and low is not None else None
+        cells.append(Cell(spread if spread is not None else "", money,
+                          formula=f'IF(COUNT({rng})<2,"",MAX({rng})-MIN({rng}))'))
+        s.add(*cells)
+    last = len(s.rows) - 1
+    s.autofilter = (header, 0, last, gap_col)
+    s.blank()
+    s.add(None, Cell("Quote total", LABEL),
+          *(Cell(_num(comparison.supplier_totals.get(x)), money_bold) for x in suppliers),
+          None, Cell(comparison.cheapest_supplier, LABEL))
+    return s
+
+
+def comparison_to_xlsx(quotes: list[SupplierQuote]) -> bytes:
+    """Side-by-side comparison sheet, then one sheet per quote."""
+    from src.schemas import SCHEMAS
+
+    taken: set[str] = set()
+    comparison = compare_quotes(quotes)
+    sheets = [comparison_sheet(comparison, quotes, taken)]
+    for i, q in enumerate(quotes):
+        name = q.supplier.name or f"Supplier {i + 1}"
+        sheets.append(line_sheet(SCHEMAS["quote"], _plain(q), taken, name=name))
+    return build_xlsx(sheets)
