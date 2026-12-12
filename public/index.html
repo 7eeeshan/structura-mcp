@@ -93,9 +93,9 @@
   .ledger p b { font-weight:400; color:rgba(196,48,42,.08); }
 
   /* Add files: a form box on the invoice */
-  .add { position:relative; background:var(--paper); border:1.5px solid var(--form); border-radius:3px; padding:20px 20px 16px; transition:background-color .15s, border-color .15s; }
-  .add::before { content:"Attach your documents"; position:absolute; top:-11px; left:14px; padding:0 8px; background:var(--paper); color:var(--form); font-size:13px; font-weight:600; }
-  .add.over { background-color:#fffbd6; border-color:var(--stamp); border-style:dashed; }
+  form.add { position:relative; background:var(--paper); border:1.5px solid var(--form); border-radius:3px; padding:20px 20px 16px; transition:background-color .15s, border-color .15s; }
+  form.add::before { content:"Attach your documents"; position:absolute; top:-11px; left:14px; padding:0 8px; background:var(--paper); color:var(--form); font-size:13px; font-weight:600; }
+  form.add.over { background-color:#fffbd6; border-color:var(--stamp); border-style:dashed; }
   .add-row { display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
   .add-row p { margin:0; color:var(--ink-2); flex:1 1 200px; font-size:15px; }
   .add-row p b { color:var(--ink); }
@@ -289,6 +289,71 @@
   ol.steps li { counter-increment:s; border-top:1.5px solid var(--form); padding-top:12px; color:var(--ink-2); font-size:16px; }
   ol.steps li::before { content:"Step " counter(s); display:block; margin-bottom:6px; font:600 13.5px var(--mono); color:var(--form); }
   ol.steps b { color:var(--ink); }
+  .paywith { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+  .paywith .btn { padding:13px 14px; font-size:15px; line-height:1.2; text-align:left; }
+  .pay-pp { background:#ffc439; border-color:#e7ad14; color:#11203f; }
+  .pay-pp:hover { background:#f2b524; border-color:#d89c06; color:#11203f; }
+  .pay-card { background:var(--ink); border-color:var(--ink); }
+  .pay-card:hover { background:#2c3748; border-color:#2c3748; }
+  .pp-mark { display:inline-grid; place-items:center; width:24px; height:24px; flex:none; border-radius:50%; background:#11203f; color:#ffc439; font:italic 800 15px/1 var(--text); }
+  .card-mark { width:28px; height:20px; flex:none; border-radius:3px; background:linear-gradient(#fff0 0 30%, #fff 30% 44%, #fff0 44%), linear-gradient(90deg, #f2c94c 0 9px, #fff0 9px); background-color:#5b6b86; background-position:0 0, 4px 12px; background-size:100% 100%, 9px 5px; background-repeat:no-repeat; }
+  .payfine { margin:10px 0 0; font-size:14px; color:var(--ink-2); }
+  .google-box .or { display:flex; align-items:center; gap:12px; margin:16px 0 12px; color:var(--ink-2); font-size:14px; }
+  .google-box .or::before, .google-box .or::after { content:""; flex:1; border-top:1.5px dashed var(--form-line); }
+  #google-btn { min-height:44px; }
+  @media (max-width:560px) { .paywith { grid-template-columns:1fr; } }
+
+  .draw { display:block; width:100%; height:auto; max-width:220px; }
+  .draw svg, svg.draw { overflow:visible; }
+  .draw .ln, svg .ln { fill:none; stroke:var(--form); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .draw .pf { fill:var(--paper, #fff); }
+  .draw .thin { stroke-width:1.4; opacity:.75; }
+  .draw .dash { stroke-dasharray:4 4; }
+  .draw .tint { fill:var(--tint); }
+  .draw .rd { fill:none; stroke:var(--stamp); stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+  .draw .ok { fill:none; stroke:var(--check); stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
+  .draw .okf { fill:var(--check); }
+  .draw .hl { stroke:#fff27a; stroke-width:7; stroke-linecap:round; opacity:.65; }
+  .draw .lbl { font:600 9.5px var(--text, system-ui); fill:var(--ink-2, #4a5466); }
+  .draw .lbl.wt { fill:#fff; }
+  .draw .rdt { fill:var(--stamp); }
+  .draw .mono { font:500 11px var(--mono, monospace); fill:var(--ink, #18202c); }
+  .draw .rdbox { fill:none; stroke:var(--stamp); stroke-width:2; }
+  .draw .stamp { font:800 10px var(--text, system-ui); letter-spacing:.12em; fill:var(--stamp); }
+  .draw .chip { fill:var(--paper, #fff); stroke:var(--form); stroke-width:1.6; }
+  .draw .chip.on { fill:var(--form); }
+  .draw .goldf { fill:#e3b341; }
+  .draw .ppf { fill:#ffc439; }
+  .draw .pp { font:italic 800 24px var(--text, system-ui); fill:#11203f; }
+
+  /* How it works: one bold two-colour band, pictures first */
+  .duo { background:var(--duo-a, #1f33c9); color:var(--duo-b, #ffd23f); padding:84px 0 92px; border:0; }
+  .duo h2 { color:var(--duo-b); font-size:clamp(40px, 6vw, 76px); font-stretch:78%; line-height:.95; letter-spacing:-.02em; margin:0 0 44px; }
+  .duo h3.duosub { color:var(--duo-b); font-size:clamp(24px, 3vw, 34px); font-stretch:82%; margin:72px 0 22px; }
+  .duosteps { list-style:none; counter-reset:duo; display:grid; grid-template-columns:repeat(4, 1fr); gap:28px; padding:0; margin:0; }
+  .duosteps li { counter-increment:duo; position:relative; padding-top:6px; }
+  .duosteps li::before { content:counter(duo); display:block; font:800 88px/.8 var(--text); font-stretch:70%; color:var(--duo-b); margin-bottom:10px; }
+  .duosteps li:not(:last-child)::after { content:""; position:absolute; top:38px; left:62px; right:-22px; border-top:3px dashed var(--duo-b); opacity:.55; }
+  .duotools { display:grid; grid-template-columns:repeat(4, 1fr); gap:22px; }
+  .duotools.two { grid-template-columns:repeat(2, 1fr); max-width:780px; }
+  .duotools .duocard { border:2px solid var(--duo-b); border-radius:18px; padding:18px 18px 20px; }
+  .duocard { margin:0; height:100%; }
+  .duocard .draw { max-width:none; margin:0 0 14px; }
+  .duocard figcaption { font-size:16px; line-height:1.4; color:var(--duo-b); }
+  .duocard figcaption b { display:block; font-size:24px; font-stretch:84%; line-height:1.1; margin-bottom:4px; }
+  /* The drawings in two colours */
+  .duo .draw .ln, .duo .draw .chip { stroke:var(--duo-b); }
+  .duo .draw .ln { stroke-width:2.4; }
+  .duo .draw .pf, .duo .draw .chip { fill:var(--duo-a); }
+  .duo .draw .tint { fill:var(--duo-b); opacity:.28; }
+  .duo .draw .rd, .duo .draw .ok, .duo .draw .rdbox { stroke:var(--duo-b); stroke-width:3.2; }
+  .duo .draw .okf, .duo .draw .goldf, .duo .draw .ppf, .duo .draw .chip.on { fill:var(--duo-b); }
+  .duo .draw .hl { stroke:var(--duo-b); opacity:.45; }
+  .duo .draw .lbl, .duo .draw .rdt, .duo .draw .mono, .duo .draw .stamp { fill:var(--duo-b); }
+  .duo .draw .lbl.wt, .duo .draw .pp { fill:var(--duo-a); }
+  .duo :focus-visible { outline-color:var(--duo-b); }
+  @media (max-width:900px) { .duosteps, .duotools { grid-template-columns:repeat(2, 1fr); } .duosteps li::after { display:none; } }
+  @media (max-width:520px) { .duosteps, .duotools, .duotools.two { grid-template-columns:1fr; } .duo { padding:60px 0 68px; } }
   .keybox { display:none; margin-top:16px; background:#fffbd6; border:1.5px dashed var(--stamp); border-radius:3px; padding:16px; }
   .keybox code { word-break:break-all; font:14px var(--mono); }
   .tabs { display:flex; gap:4px; }
@@ -350,6 +415,10 @@
     .ledger p { font-size:30px; }
     .job li { grid-template-columns:1fr auto; padding:10px 12px; }
   }
+  /* Two colours: cobalt and sunflower. Red stays for errors only. */
+  :root { --duo-a:#1f33c9; --duo-a2:#16259a; --duo-b:#ffd23f;
+          --form:#1f33c9; --form-2:#16259a; --form-line:#b7bff0; --form-faint:rgba(31,51,201,.07);
+          --tint:#e8ebfc; --marker:#ffd23f; --marker-soft:#fff1b8; }
 </style>
 </head>
 <body>
@@ -357,7 +426,7 @@
   <div class="wrap">
     <a class="logo" href="/"><b></b>StructuraMCP</a>
     <nav aria-label="Sections">
-      <a href="#features">Features</a><a href="#try">Try it</a><a href="#compare">Compared</a><a href="#pricing">Pricing</a><a href="#start">Quick start</a><a href="#faq">Questions</a>
+      <a href="#how">How it works</a><a href="#features">Features</a><a href="#try">Try it</a><a href="#compare">Compared</a><a href="#pricing">Pricing</a><a href="#start">Quick start</a><a href="#faq">Questions</a>
     </nav>
     <a class="btn small" href="/app">Open the app</a>
   </div>
@@ -462,11 +531,34 @@
   </div>
 </div>
 
+<section id="how" class="how duo">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <ol class="duosteps">
+      <li><figure class="duocard"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Drop your files in" focusable="false"><path class="ln pf" d="M18 14h34l10 10v46h-44z"/><path class="ln" d="M52 14v10h10"/><path class="ln thin" d="M25 32h30"/><path class="ln thin" d="M25 41h22"/><path class="ln thin" d="M25 50h30"/><path class="ln thin" d="M25 59h22"/><path class="ln pf" d="M30 24h34l10 10v46h-44z"/><path class="ln" d="M64 24v10h10"/><path class="ln thin" d="M37 42h30"/><path class="ln thin" d="M37 51h22"/><path class="ln thin" d="M37 60h30"/><path class="ln thin" d="M37 69h22"/><path class="ln" d="M96 82h46v14H96z"/><path class="ln thin" d="M100 89h38"/><path class="rd" d="M119 66V34"/><path class="rd" d="M111 42l8-8 8 8"/><text x="119" y="106" class="lbl" text-anchor="middle">PDF, Excel, photo</text></svg></span><figcaption><b>Drop</b>PDF, Excel, Word or a photo</figcaption></figure></li>
+      <li><figure class="duocard"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Each line becomes a table row" focusable="false"><path class="ln pf" d="M10 22h34l10 10v46h-44z"/><path class="ln" d="M44 22v10h10"/><path class="ln thin" d="M17 40h30"/><path class="ln thin" d="M17 49h22"/><path class="ln thin" d="M17 58h30"/><path class="ln thin" d="M17 67h22"/><path class="ln" d="M62 50L86 50"/><path class="ln" d="M81 46L86 50L81 54"/><rect class="ln pf" x="92" y="30" width="54" height="40" rx="1"/><rect class="tint" x="92" y="30" width="54" height="10"/><path class="ln thin" d="M110 30v40"/><path class="ln thin" d="M128 30v40"/><path class="ln thin" d="M92 40h54"/><path class="ln thin" d="M92 50h54"/><path class="ln thin" d="M92 60h54"/><rect class="ln" fill="none" x="92" y="30" width="54" height="40" rx="1"/><circle class="ln" cx="40" cy="58" r="13" fill="none"/><path class="ln" d="M49 67l10 10"/><text x="119" y="86" class="lbl" text-anchor="middle">every line a row</text></svg></span><figcaption><b>Read</b>Every line gets its own row</figcaption></figure></li>
+      <li><figure class="duocard"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Totals are checked: qty times rate" focusable="false"><rect class="ln pf" x="12" y="26" width="136" height="22" rx="2"/><rect class="ln pf" x="12" y="58" width="136" height="22" rx="2"/><text x="20" y="41" class="mono">12×4.500=54.000</text><path class="ok" d="M128 34l4 4l8 -9"/><text x="20" y="73" class="mono">8×3.250=28.000</text><ellipse class="rd" cx="93" cy="69" rx="23" ry="11" fill="none"/><text x="80" y="100" class="lbl rdt" text-anchor="middle">should be 26.000</text></svg></span><figcaption><b>Check</b>Quantity × rate on every line</figcaption></figure></li>
+      <li><figure class="duocard"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Download as Excel" focusable="false"><rect class="ln pf" x="22" y="18" width="72" height="55" rx="1"/><rect class="tint" x="22" y="18" width="72" height="11"/><path class="ln thin" d="M40 18v55"/><path class="ln thin" d="M58 18v55"/><path class="ln thin" d="M76 18v55"/><path class="ln thin" d="M22 29h72"/><path class="ln thin" d="M22 40h72"/><path class="ln thin" d="M22 51h72"/><path class="ln thin" d="M22 62h72"/><rect class="ln" fill="none" x="22" y="18" width="72" height="55" rx="1"/><rect class="okf" x="22" y="18" width="18" height="55" opacity=".18"/><path class="ok" d="M126 40v34"/><path class="ok" d="M118 66l8 8 8-8"/><path class="ok" d="M112 86h28"/><text x="58" y="94" class="lbl" text-anchor="middle">.xlsx · CSV · JSON</text></svg></span><figcaption><b>Download</b>Excel, CSV or JSON</figcaption></figure></li>
+    </ol>
+    <h3 class="duosub">Then compare</h3>
+    <div class="duotools">
+      <figure class="duocard"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Two bill versions compared" focusable="false"><path class="ln pf" d="M16 18h38l10 10v54h-48z"/><path class="ln" d="M54 18v10h10"/><path class="ln thin" d="M23 36h34"/><path class="ln thin" d="M23 45h26"/><path class="ln thin" d="M23 54h34"/><path class="ln thin" d="M23 63h26"/><path class="ln thin" d="M23 72h34"/><path class="ln pf" d="M96 18h38l10 10v54h-48z"/><path class="ln" d="M134 18v10h10"/><path class="ln thin" d="M103 36h34"/><path class="ln thin" d="M103 45h26"/><path class="ln thin" d="M103 54h34"/><path class="ln thin" d="M103 63h26"/><path class="ln thin" d="M103 72h34"/><text x="40" y="100" class="lbl" text-anchor="middle">earlier</text><text x="120" y="100" class="lbl" text-anchor="middle">later</text><path class="ok" d="M86 40h6M89 37v6"/><path class="rd" d="M86 58h6"/><path class="hl" d="M101 53h34"/><path class="ln" d="M68 30L90 30"/><path class="ln" d="M85 26L90 30L85 34"/></svg></span><figcaption><b>Revisions</b>Rev A against Rev B</figcaption></figure>
+      <figure class="duocard"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="A quote matched line by line to the bill" focusable="false"><path class="ln pf" d="M12 16h38l10 10v56h-48z"/><path class="ln" d="M50 16v10h10"/><path class="ln thin" d="M19 34h34"/><path class="ln thin" d="M19 43h26"/><path class="ln thin" d="M19 52h34"/><path class="ln thin" d="M19 61h26"/><path class="ln thin" d="M19 70h34"/><path class="ln pf" d="M100 16h38l10 10v56h-48z"/><path class="ln" d="M138 16v10h10"/><path class="ln thin" d="M107 34h34"/><path class="ln thin" d="M107 43h26"/><path class="ln thin" d="M107 52h34"/><path class="ln thin" d="M107 61h26"/><path class="ln thin" d="M107 70h34"/><path class="ln thin" d="M58 34C78 34 82 34 102 34"/><path class="ln thin" d="M58 43C78 43 82 43 102 43"/><path class="rd dash" d="M58 52C70 52 74 60 84 60"/><path class="rd" d="M84 56l8 8M92 56l-8 8"/><text x="36" y="100" class="lbl" text-anchor="middle">your bill</text><text x="124" y="100" class="lbl" text-anchor="middle">supplier quote</text></svg></span><figcaption><b>Quote against bill</b>What the supplier left out</figcaption></figure>
+      <figure class="duocard"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Order, delivery note and invoice matched" focusable="false"><path class="ln pf" d="M6 14h28l10 10v40h-38z"/><path class="ln" d="M34 14v10h10"/><path class="ln thin" d="M13 32h24"/><path class="ln thin" d="M13 41h16"/><path class="ln thin" d="M13 50h24"/><path class="ln pf" d="M61 14h28l10 10v40h-38z"/><path class="ln" d="M89 14v10h10"/><path class="ln thin" d="M68 32h24"/><path class="ln thin" d="M68 41h16"/><path class="ln thin" d="M68 50h24"/><path class="ln pf" d="M116 14h28l10 10v40h-38z"/><path class="ln" d="M144 14v10h10"/><path class="ln thin" d="M123 32h24"/><path class="ln thin" d="M123 41h16"/><path class="ln thin" d="M123 50h24"/><text x="25" y="76" class="lbl" text-anchor="middle">order</text><text x="80" y="76" class="lbl" text-anchor="middle">delivery</text><text x="135" y="76" class="lbl" text-anchor="middle">invoice</text><path class="ln thin" d="M25 80v8h110v-8M80 80v8"/><rect class="rdbox" x="48" y="90" width="64" height="16" rx="2" transform="rotate(-4 80 98)"/><text x="80" y="102" class="stamp" text-anchor="middle" transform="rotate(-4 80 98)">PAYABLE</text></svg></span><figcaption><b>Before you pay</b>Order, delivery and invoice matched</figcaption></figure>
+      <figure class="duocard"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Pick and rename your own columns" focusable="false"><rect class="chip" x="10" y="14" width="42" height="14" rx="7"/><rect class="chip on" x="58" y="14" width="40" height="14" rx="7"/><rect class="chip on" x="104" y="14" width="46" height="14" rx="7"/><text x="31" y="24" class="lbl" text-anchor="middle">unit</text><text x="78" y="24" class="lbl wt" text-anchor="middle">item</text><text x="127" y="24" class="lbl wt" text-anchor="middle">rate</text><path class="ln dash" d="M78 30v14M127 30v14"/><rect class="ln pf" x="40" y="48" width="80" height="44" rx="1"/><rect class="tint" x="40" y="48" width="80" height="11"/><path class="ln thin" d="M80 48v44"/><path class="ln thin" d="M40 59h80"/><path class="ln thin" d="M40 70h80"/><path class="ln thin" d="M40 81h80"/><rect class="ln" fill="none" x="40" y="48" width="80" height="44" rx="1"/><text x="60" y="56.5" class="lbl" text-anchor="middle">Item</text><text x="100" y="56.5" class="lbl" text-anchor="middle">Rate</text></svg></span><figcaption><b>Your columns</b>Pick, order, rename</figcaption></figure>
+    </div>
+    <h3 class="duosub">Pay and keep your pages</h3>
+    <div class="duotools two">
+      <figure class="duocard"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Pay with a card or with PayPal" focusable="false"><rect class="ln pf" x="12" y="28" width="66" height="44" rx="5"/><rect class="tint" x="12" y="38" width="66" height="8"/><rect class="goldf" x="20" y="52" width="13" height="10" rx="2"/><circle class="ppf" cx="118" cy="50" r="22"/><text x="118" y="58" class="pp" text-anchor="middle">P</text><text x="48" y="92" class="lbl" text-anchor="middle">debit/credit card</text><text x="118" y="92" class="lbl" text-anchor="middle">PayPal</text></svg></span><figcaption><b>Card or PayPal</b>No PayPal account needed</figcaption></figure>
+      <figure class="duocard"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="A lost key is replaced; pages move to the new key" focusable="false"><g transform="translate(14 36)"><circle class="ln" cx="14" cy="14" r="11" fill="none"/><path class="ln" d="M25 14h30M45 14v8M52 14v6"/></g><path class="rd" d="M12 30l64 34"/><path class="ln" d="M80 50L100 50"/><path class="ln" d="M95 46L100 50L95 54"/><g transform="translate(104 36)"><circle class="ok" cx="14" cy="14" r="11" fill="none"/><path class="ok" d="M25 14h22M39 14v8M45 14v6"/></g><text x="40" y="92" class="lbl" text-anchor="middle">old key stops</text><text x="128" y="92" class="lbl" text-anchor="middle">new key</text><text x="128" y="104" class="lbl" text-anchor="middle">same pages</text></svg></span><figcaption><b>Lost your key?</b>Sign in with Google, keep your pages</figcaption></figure>
+    </div>
+  </div>
+</section>
+
 <section id="features" class="print">
 
   <div class="wrap">
     <h2>Everything a quantity surveyor checks by hand, done in seconds.</h2>
-    <p class="intro">Built for construction and procurement paperwork, with Gulf formats such as R.O./Bz. columns and 3-decimal rials, dinars and dirhams handled from the start.</p>
     <div class="jobs">
       <div class="job">
         <h3><span class="iso" aria-hidden="true"><i></i><i></i><i></i></span>Read</h3>
@@ -489,9 +581,9 @@
       <div class="job">
         <h3><span class="iso" aria-hidden="true"><i></i><i></i><i></i></span>Compare</h3>
         <ul>
-          <li><b>Bill revisions</b><span class="new">New</span><span>Lines added, removed or changed between Rev A and Rev B, and the money effect.</span></li>
+          <li><b>Bill revisions</b><span class="new">New</span><span>What changed, and by how much.</span></li>
           <li><b>Quote against the bill</b><span class="new">New</span><span>Bill lines a supplier left out, extra lines, and different quantities or units.</span></li>
-          <li><b>Order, delivery note and invoice</b><span class="new">New</span><span>Before you pay: lines not ordered, not delivered, over-billed or priced above the order, and the amount payable.</span></li>
+          <li><b>Order, delivery note and invoice</b><span class="new">New</span><span>Over-billed lines and the amount to pay.</span></li>
           <li><b>Quotes side by side</b><span>The cheapest rate on each line, across suppliers.</span></li>
         </ul>
       </div>
@@ -623,10 +715,12 @@
           <div class="rangewrap"><input id="buy-range" type="range" min="{MIN_PAGES}" max="5000" step="50" value="{MIN_PAGES}" aria-label="Pages to buy"><div class="marks"><span>{MIN_PAGES}</span><span>2,500</span><span>5,000 pages</span></div></div>
           <div id="calc" class="calc" aria-live="polite"></div>
           <label for="buy-key">Your API key</label>
-          <div class="row">
-            <input id="buy-key" type="password" required placeholder="sk_struct_..." autocomplete="off">
-            <button id="buy-btn" class="btn" type="submit">Buy pages</button>
+          <input id="buy-key" type="password" required placeholder="sk_struct_..." autocomplete="off">
+          <div class="paywith" role="group" aria-label="Pay with">
+            <button id="buy-btn" class="btn pay-pp" type="submit" value="paypal"><span class="pp-mark" aria-hidden="true">P</span>Pay with PayPal</button>
+            <button id="buy-card" class="btn pay-card" type="submit" value="card"><span class="card-mark" aria-hidden="true"></span>Pay with debit or credit card</button>
           </div>
+          <p class="payfine">Card payments run on PayPal's secure checkout. No PayPal account needed, and we never see your card number.</p>
         </form>
         <div id="buy-msg" class="msg" role="status"></div>
       </div>
@@ -651,9 +745,14 @@
             <button id="signup-btn" class="btn" type="submit">Get my key</button>
           </div>
         </form>
+        <div id="google-box" class="google-box" hidden>
+          <p class="or"><span>or</span></p>
+          <div id="google-btn"></div>
+          <p class="payfine">Lost your key? Sign in with Google using the same email. You get a new key with all your pages, and the old key stops working.</p>
+        </div>
         <div id="signup-msg" class="msg" role="status"></div>
         <div id="keybox" class="keybox">
-          <p style="margin:0 0 6px"><b>Your API key.</b> Copy it now. It holds your pages and can't be recovered.</p>
+          <p style="margin:0 0 6px"><b>Your API key.</b> Copy it now. It holds your pages and is shown only once.</p>
           <p style="margin:0 0 10px"><code id="key"></code></p>
           <button id="copy-key" class="btn small" type="button">Copy key</button>
           <button id="download-key" class="btn small light" type="button">Download key file</button>
@@ -695,8 +794,8 @@
     <details><summary>Can I read many files at once?</summary><p>Yes. Drop up to 500 files in the app. If one file has a problem, the others still get read, and you can download them all in one Excel workbook with a summary sheet.</p></details>
     <details><summary>How do I see how many pages I have left?</summary><p>The app shows your pages left, the pages used and money spent this month, and the last six months. The API has the same at /v1/usage and /v1/usage/history.</p></details>
     <details><summary>Can my AI agent use it?</summary><p>Yes. Add the MCP server to Claude, Cursor, VS Code or any MCP client, with your key in the Authorization header. Comparing revisions and checking quotes are tools the agent can call.</p></details>
-    <details><summary>How do I pay?</summary><p>With PayPal, using your PayPal balance or a debit or credit card on PayPal's checkout. Your pages are added as soon as the payment completes.</p></details>
-    <details><summary>I lost my key. What now?</summary><p>Keys can't be recovered, because only you hold them. Download the key file when you sign up and keep it somewhere safe.</p></details>
+    <details><summary>How do I pay?</summary><p>Choose Pay with PayPal to use your PayPal account, or Pay with debit or credit card to type in a card without a PayPal account. Both run on PayPal's secure checkout, and your pages are added as soon as the payment completes.</p></details>
+    <details><summary>I lost my key. What now?</summary><p id="faq-lost">Keys can't be recovered, because only you hold them. Download the key file when you sign up and keep it somewhere safe.</p></details>
   </div>
 </section>
 
@@ -764,6 +863,36 @@ $("signup").addEventListener("submit", async (ev) => {
   btn.disabled = false;
 });
 
+// Sign in with Google: shown only when the server has a Google client id. The server checks the token.
+function showKey(d, note) {
+  $("key").textContent = d.api_key;
+  $("keybox").style.display = "block";
+  $("buy-key").value = d.api_key;
+  localStorage.setItem("structura_key", d.api_key);
+  say($("signup-msg"), note, "ok");
+}
+(async () => {
+  let cfg;
+  try { cfg = (await (await fetch("/v1/auth/config")).json()).google; } catch (e) { return; }
+  if (!cfg || !cfg.enabled || !cfg.client_id) return;
+  const s = document.createElement("script");
+  s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+  s.onload = () => {
+    google.accounts.id.initialize({ client_id: cfg.client_id, callback: async (resp) => {
+      const msg = $("signup-msg"); say(msg, "Checking your Google sign-in...");
+      try {
+        const d = await post("/v1/keys/google", { credential: resp.credential });
+        showKey(d, d.recovered ? "Welcome back. Here is a new key with your " + d.credits_pages + " pages. The old key no longer works."
+                               : "Done. You have " + d.credits_pages + " free pages.");
+      } catch (e) { say(msg, e.message, "err"); }
+    } });
+    google.accounts.id.renderButton($("google-btn"), { theme: "outline", size: "large", text: "continue_with", shape: "rectangular", width: 300 });
+    $("google-box").hidden = false;
+    $("faq-lost").textContent = "Sign in with Google using the email you signed up with. You get a new key that keeps all your pages and receipts, and the old key stops working.";
+  };
+  document.head.appendChild(s);
+})();
+
 $("copy-key").addEventListener("click", async () => {
   const msg = $("signup-msg");
   try { await navigator.clipboard.writeText($("key").textContent); say(msg, "Key copied.", "ok"); }
@@ -771,7 +900,7 @@ $("copy-key").addEventListener("click", async () => {
 });
 $("download-key").addEventListener("click", () => {
   const key = $("key").textContent;
-  const text = "StructuraMCP API key\n\n" + key + "\n\nKeep this file safe. The key holds your pages and can't be recovered.\n"
+  const text = "StructuraMCP API key\n\n" + key + "\n\nKeep this file safe. The key holds your pages.\n"
     + "Use it on " + location.origin + "/app or send 'Authorization: Bearer <key>' to the API.\n";
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
@@ -783,14 +912,16 @@ $("download-key").addEventListener("click", () => {
 $("buy-key").value = localStorage.getItem("structura_key") || "";
 $("buy").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const btn = $("buy-btn"), msg = $("buy-msg");
-  btn.disabled = true; say(msg, "Opening checkout...");
+  const method = ev.submitter && ev.submitter.value === "card" ? "card" : "paypal";
+  const btns = [$("buy-btn"), $("buy-card")], msg = $("buy-msg");
+  const btn = { set disabled(v) { btns.forEach((b) => { b.disabled = v; }); } };
+  btn.disabled = true; say(msg, method === "card" ? "Opening the card form..." : "Opening PayPal...");
   try {
     const key = $("buy-key").value.trim(), pages = parseInt($("buy-pages").value, 10);
     // PayPal first; Stripe only when PayPal isn't set up on this server. The server rounds small orders up.
     // /app finishes a PayPal payment when the buyer comes back.
     try {
-      const d = await post("/v1/credits/paypal/order", { pages }, key);
+      const d = await post("/v1/credits/paypal/order", { pages, method }, key);
       localStorage.setItem("structura_key", key);
       window.location.href = d.approve_url;
       return;

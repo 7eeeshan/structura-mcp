@@ -277,7 +277,10 @@ Listing copy:
 | `GET /v1/credits/purchases` | key | Receipts: each PayPal or Stripe purchase on the key (date, pages, amount, order id), newest first |
 | `POST /v1/credits/checkout` | key | Stripe Checkout URL for page credits (same 100-page smallest order) |
 | `GET /v1/credits/paypal/config` | key | Whether PayPal is on, public client id, price, minimum pages |
-| `POST /v1/credits/paypal/order` | key | `{"pages": N}` -> PayPal `order_id` + `approve_url` (PayPal balance or card). The smallest order is 100 pages: fewer is rounded up to 100 and a `notice` says so |
+| `GET /v1/auth/config` | none | Which sign-in options are on (Google client id, public) |
+| `POST /v1/keys/google` | none | `{"credential": "<Google ID token>"}` -> free key the first time; later a replacement key that keeps the pages (old key stops working). Needs `GOOGLE_CLIENT_ID` |
+| `POST /v1/keys/rotate` | key | New key; pages, receipts and settings move over and the old key stops working |
+| `POST /v1/credits/paypal/order` | key | `{"pages": N, "method": "paypal"\|"card"}` -> PayPal `order_id` + `approve_url`; `card` opens the guest debit/credit card form. The smallest order is 100 pages: fewer is rounded up to 100 and a `notice` says so |
 | `POST /v1/credits/paypal/capture` | key (same key as the order) | `{"order_id": ...}` -> `status`, `pages_added`, `credit_balance_pages`; credits once |
 | `POST /billing/stripe/webhook` | Stripe signature | Credits, suspension / reactivation |
 | `POST /billing/paypal/webhook` | PayPal signature | Credits paid orders whose buyer closed the tab |
@@ -464,6 +467,7 @@ All settings are environment variables; see [`.env.example`](.env.example). The 
 | `STRUCTURA_MAX_LLM_COST_RATIO` | 0.25 | Breaker trips above this cost/revenue ratio |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_METER_EVENT_NAME` | – | Stripe integration |
 | `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID` | – | PayPal checkout for page credits (off while empty) |
+| `GOOGLE_CLIENT_ID` | – | Sign in with Google for getting or recovering a key (off while empty). A Google Cloud OAuth "Web application" client id, with this site's address under Authorised JavaScript origins |
 | `PAYPAL_ENV` | `live` | `live` or `sandbox`; `PAYPAL_API_BASE` overrides the API host |
 
 ---

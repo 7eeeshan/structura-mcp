@@ -210,6 +210,79 @@
     main { --edge:10px; padding:24px 22px 48px; background-image:repeating-linear-gradient(180deg, var(--line) 0 6px, transparent 6px 11px), repeating-linear-gradient(180deg, var(--line) 0 6px, transparent 6px 11px);
            background-size:1px 100%, 1px 100%; background-position:left var(--edge) top 0, right var(--edge) top 0; }
   }
+
+  .draw { display:block; width:100%; height:auto; max-width:220px; }
+  .draw svg, svg.draw { overflow:visible; }
+  .draw .ln, svg .ln { fill:none; stroke:var(--form); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .draw .pf { fill:var(--paper, #fff); }
+  .draw .thin { stroke-width:1.4; opacity:.75; }
+  .draw .dash { stroke-dasharray:4 4; }
+  .draw .tint { fill:var(--tint); }
+  .draw .rd { fill:none; stroke:var(--stamp); stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+  .draw .ok { fill:none; stroke:var(--check); stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
+  .draw .okf { fill:var(--check); }
+  .draw .hl { stroke:#fff27a; stroke-width:7; stroke-linecap:round; opacity:.65; }
+  .draw .lbl { font:600 9.5px var(--text, system-ui); fill:var(--ink-2, #4a5466); }
+  .draw .lbl.wt { fill:#fff; }
+  .draw .rdt { fill:var(--stamp); }
+  .draw .mono { font:500 11px var(--mono, monospace); fill:var(--ink, #18202c); }
+  .draw .rdbox { fill:none; stroke:var(--stamp); stroke-width:2; }
+  .draw .stamp { font:800 10px var(--text, system-ui); letter-spacing:.12em; fill:var(--stamp); }
+  .draw .chip { fill:var(--paper, #fff); stroke:var(--form); stroke-width:1.6; }
+  .draw .chip.on { fill:var(--form); }
+  .draw .goldf { fill:#e3b341; }
+  .draw .ppf { fill:#ffc439; }
+  .draw .pp { font:italic 800 24px var(--text, system-ui); fill:#11203f; }
+
+  .appsteps { list-style:none; counter-reset:st; display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; padding:0; margin:20px 0 22px; }
+  .appsteps li { counter-increment:st; position:relative; background:var(--panel); border:1.5px solid var(--line); border-radius:4px; padding:12px 12px 14px; font-size:14px; line-height:1.45; color:var(--muted); }
+  .appsteps li::before { content:counter(st); position:absolute; top:-9px; left:-7px; width:26px; height:26px; display:grid; place-items:center; border-radius:50%; background:var(--stamp); color:#fff; font:700 13px var(--mono, monospace); }
+  .appsteps .draw { max-width:none; margin:0 0 8px; background:var(--tint); border-radius:3px; padding:4px; }
+  .appsteps b { display:block; color:var(--text); font-size:16px; margin-bottom:2px; }
+  .toolexplain { display:flex; gap:16px; align-items:center; margin:12px 0; }
+  .toolexplain .draw { flex:0 0 150px; background:var(--tint); border-radius:3px; padding:4px; }
+  .toolexplain p { margin:0; }
+  .draw.small { max-width:140px; }
+  .google-box .or { display:flex; align-items:center; gap:12px; margin:14px 0 10px; color:var(--muted); font-size:14px; }
+  .google-box .or::before, .google-box .or::after { content:""; flex:1; border-top:1.5px dashed var(--line); }
+  .gline { display:flex; align-items:center; gap:18px; flex-wrap:wrap; }
+  #google-btn { min-height:44px; }
+  .paywith { display:grid; grid-template-columns:repeat(2, minmax(0, 260px)); gap:10px; margin-top:12px; }
+  .paywith button { display:inline-flex; align-items:center; gap:10px; padding:13px 14px; font-weight:700; border-radius:3px; text-align:left; }
+  .pay-pp, .pay-pp:hover { background:#ffc439; border:2px solid #e7ad14; color:#11203f; }
+  .pay-pp:hover { background:#f2b524; }
+  .pay-card, .pay-card:hover { background:var(--text); border:2px solid var(--text); color:#fff; }
+  .pay-card:hover { background:#2c3748; }
+  .pp-mark { display:inline-grid; place-items:center; width:24px; height:24px; flex:none; border-radius:50%; background:#11203f; color:#ffc439; font:italic 800 15px/1 system-ui; }
+  .card-mark { width:28px; height:20px; flex:none; border-radius:3px; background:linear-gradient(#fff0 0 30%, #fff 30% 44%, #fff0 44%), linear-gradient(90deg, #f2c94c 0 9px, #fff0 9px); background-color:#5b6b86; background-position:0 0, 4px 12px; background-size:100% 100%, 9px 5px; background-repeat:no-repeat; }
+  .lowbal { margin:14px 0 4px; padding:10px 14px; background:var(--marker-soft); border:1.5px dashed var(--stamp); border-radius:3px; font-size:15px; }
+  .chart { margin:14px 0 4px; }
+  .chart svg { width:100%; max-width:560px; height:auto; }
+  .chart .bar { fill:var(--form); } .chart .bar.now { fill:var(--stamp); }
+  .chart text { font:500 11px var(--mono, monospace); fill:var(--muted); }
+  .chart .base { stroke:var(--line); stroke-width:1.5; }
+  @media (max-width:820px) { .appsteps { grid-template-columns:repeat(2, 1fr); } }
+  @media (max-width:560px) { .appsteps { grid-template-columns:1fr; } .toolexplain { flex-direction:column; align-items:stretch; } .toolexplain .draw { flex:none; max-width:220px; } .paywith { grid-template-columns:1fr; } }
+  /* Two colours: cobalt and sunflower. Red stays for errors only. */
+  :root { --duo-a:#1f33c9; --duo-a2:#16259a; --duo-b:#ffd23f;
+          --form:#1f33c9; --form-2:#16259a; --form-line:#b7bff0; --form-faint:rgba(31,51,201,.07);
+          --tint:#e8ebfc; --marker:#ffd23f; --marker-soft:#fff1b8; --line:#b7bff0; --line-2:#1f33c9; }
+
+  /* Explainers in the same two colours */
+  .appsteps li { background:var(--duo-a); border:0; border-radius:16px; padding:14px 14px 16px; color:var(--duo-b); font-size:15px; }
+  .appsteps li::before { background:var(--duo-b); color:var(--duo-a); width:32px; height:32px; font-size:16px; }
+  .appsteps b { color:var(--duo-b); font-size:20px; }
+  .appsteps .draw, .toolexplain .draw { background:var(--duo-a); border-radius:14px; padding:8px; }
+  .toolexplain .draw { flex-basis:170px; }
+  .toolexplain p b { color:var(--text); }
+  .appsteps .draw .ln, .toolexplain .draw .ln, .appsteps .draw .chip, .toolexplain .draw .chip { stroke:var(--duo-b); }
+  .appsteps .draw .pf, .toolexplain .draw .pf, .appsteps .draw .chip, .toolexplain .draw .chip { fill:var(--duo-a); }
+  .appsteps .draw .tint, .toolexplain .draw .tint { fill:var(--duo-b); opacity:.28; }
+  .appsteps .draw .rd, .toolexplain .draw .rd, .appsteps .draw .ok, .toolexplain .draw .ok, .appsteps .draw .rdbox, .toolexplain .draw .rdbox { stroke:var(--duo-b); stroke-width:3; }
+  .appsteps .draw .okf, .toolexplain .draw .okf, .appsteps .draw .goldf, .toolexplain .draw .goldf, .appsteps .draw .ppf, .toolexplain .draw .ppf, .appsteps .draw .chip.on, .toolexplain .draw .chip.on { fill:var(--duo-b); }
+  .appsteps .draw .hl, .toolexplain .draw .hl { stroke:var(--duo-b); opacity:.45; }
+  .appsteps .draw .lbl, .toolexplain .draw .lbl, .appsteps .draw .rdt, .toolexplain .draw .rdt, .appsteps .draw .mono, .toolexplain .draw .mono, .appsteps .draw .stamp, .toolexplain .draw .stamp { fill:var(--duo-b); }
+  .appsteps .draw .lbl.wt, .toolexplain .draw .lbl.wt, .appsteps .draw .pp, .toolexplain .draw .pp { fill:var(--duo-a); }
 </style>
 </head>
 <body>
@@ -220,6 +293,13 @@
 <main>
   <h1>Read, check and compare construction documents</h1>
   <p class="muted">Upload a Bill of Quantities, supplier quotes, invoices or drawings. Every line comes back as a table with qty &times; rate and total checks, ready for Excel. Then compare bill revisions, check quotes against the bill, or build a table with your own columns. Works with R.O./Bz. columns and 3-decimal amounts.</p>
+
+  <ol class="appsteps" aria-label="How it works">
+    <li><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Drop your files in" focusable="false"><path class="ln pf" d="M18 14h34l10 10v46h-44z"/><path class="ln" d="M52 14v10h10"/><path class="ln thin" d="M25 32h30"/><path class="ln thin" d="M25 41h22"/><path class="ln thin" d="M25 50h30"/><path class="ln thin" d="M25 59h22"/><path class="ln pf" d="M30 24h34l10 10v46h-44z"/><path class="ln" d="M64 24v10h10"/><path class="ln thin" d="M37 42h30"/><path class="ln thin" d="M37 51h22"/><path class="ln thin" d="M37 60h30"/><path class="ln thin" d="M37 69h22"/><path class="ln" d="M96 82h46v14H96z"/><path class="ln thin" d="M100 89h38"/><path class="rd" d="M119 66V34"/><path class="rd" d="M111 42l8-8 8 8"/><text x="119" y="106" class="lbl" text-anchor="middle">PDF, Excel, photo</text></svg></span><b>Drop</b><span>Pick a type, add files</span></li>
+    <li><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Each line becomes a table row" focusable="false"><path class="ln pf" d="M10 22h34l10 10v46h-44z"/><path class="ln" d="M44 22v10h10"/><path class="ln thin" d="M17 40h30"/><path class="ln thin" d="M17 49h22"/><path class="ln thin" d="M17 58h30"/><path class="ln thin" d="M17 67h22"/><path class="ln" d="M62 50L86 50"/><path class="ln" d="M81 46L86 50L81 54"/><rect class="ln pf" x="92" y="30" width="54" height="40" rx="1"/><rect class="tint" x="92" y="30" width="54" height="10"/><path class="ln thin" d="M110 30v40"/><path class="ln thin" d="M128 30v40"/><path class="ln thin" d="M92 40h54"/><path class="ln thin" d="M92 50h54"/><path class="ln thin" d="M92 60h54"/><rect class="ln" fill="none" x="92" y="30" width="54" height="40" rx="1"/><circle class="ln" cx="40" cy="58" r="13" fill="none"/><path class="ln" d="M49 67l10 10"/><text x="119" y="86" class="lbl" text-anchor="middle">every line a row</text></svg></span><b>Read</b><span>One page read, one page used</span></li>
+    <li><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Totals are checked: qty times rate" focusable="false"><rect class="ln pf" x="12" y="26" width="136" height="22" rx="2"/><rect class="ln pf" x="12" y="58" width="136" height="22" rx="2"/><text x="20" y="41" class="mono">12×4.500=54.000</text><path class="ok" d="M128 34l4 4l8 -9"/><text x="20" y="73" class="mono">8×3.250=28.000</text><ellipse class="rd" cx="93" cy="69" rx="23" ry="11" fill="none"/><text x="80" y="100" class="lbl rdt" text-anchor="middle">should be 26.000</text></svg></span><b>Check</b><span>Quantity × rate, every line</span></li>
+    <li><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Download as Excel" focusable="false"><rect class="ln pf" x="22" y="18" width="72" height="55" rx="1"/><rect class="tint" x="22" y="18" width="72" height="11"/><path class="ln thin" d="M40 18v55"/><path class="ln thin" d="M58 18v55"/><path class="ln thin" d="M76 18v55"/><path class="ln thin" d="M22 29h72"/><path class="ln thin" d="M22 40h72"/><path class="ln thin" d="M22 51h72"/><path class="ln thin" d="M22 62h72"/><rect class="ln" fill="none" x="22" y="18" width="72" height="55" rx="1"/><rect class="okf" x="22" y="18" width="18" height="55" opacity=".18"/><path class="ok" d="M126 40v34"/><path class="ok" d="M118 66l8 8 8-8"/><path class="ok" d="M112 86h28"/><text x="58" y="94" class="lbl" text-anchor="middle">.xlsx · CSV · JSON</text></svg></span><b>Download</b><span>Excel, CSV, JSON. Free.</span></li>
+  </ol>
 
   <div class="panel main">
     <div class="row">
@@ -257,7 +337,9 @@
       <div><span class="stat" id="acct-spent">-</span><span class="muted">spent this month</span></div>
       <div><span class="stat" id="acct-free">-</span><span class="muted">free repeat reads this month</span></div>
     </div>
-    <div class="actions"><button id="acct-refresh" class="ghost" type="button">Refresh</button><button id="acct-history" class="ghost" type="button">Show the last 6 months</button><button id="acct-receipts" class="ghost" type="button">Show purchases and receipts</button></div>
+    <div id="acct-low" class="lowbal" hidden></div>
+    <div id="acct-chart" class="chart" hidden></div>
+    <div class="actions"><button id="acct-refresh" class="ghost" type="button">Refresh</button><button id="acct-history" class="ghost" type="button">Show the last 6 months</button><button id="acct-receipts" class="ghost" type="button">Show purchases and receipts</button><button id="acct-rotate" class="ghost" type="button">Replace my key</button></div>
     <div id="acct-table"></div>
   </div>
 
@@ -277,9 +359,14 @@
       </label>
       <button id="signup-btn" type="submit">Get my key</button>
     </form>
+    <div id="google-box" class="google-box" hidden>
+      <p class="or"><span>or</span></p>
+      <div class="gline"><div id="google-btn"></div><span class="draw small"><svg viewBox="0 0 160 110" role="img" aria-label="A lost key is replaced; pages move to the new key" focusable="false"><g transform="translate(14 36)"><circle class="ln" cx="14" cy="14" r="11" fill="none"/><path class="ln" d="M25 14h30M45 14v8M52 14v6"/></g><path class="rd" d="M12 30l64 34"/><path class="ln" d="M80 50L100 50"/><path class="ln" d="M95 46L100 50L95 54"/><g transform="translate(104 36)"><circle class="ok" cx="14" cy="14" r="11" fill="none"/><path class="ok" d="M25 14h22M39 14v8M45 14v6"/></g><text x="40" y="92" class="lbl" text-anchor="middle">old key stops</text><text x="128" y="92" class="lbl" text-anchor="middle">new key</text><text x="128" y="104" class="lbl" text-anchor="middle">same pages</text></svg></span></div>
+      <p class="muted" style="margin:6px 0 0">Lost your key? Sign in with Google using the same email. You get a new key with all your pages, and the old key stops working.</p>
+    </div>
     <div id="signupmsg" class="msg muted"></div>
     <div id="keysave" style="display:none">
-      <p class="warn" style="margin:4px 0">Save your key now. It is shown only once and can't be recovered, and your pages belong to it.</p>
+      <p class="warn" style="margin:4px 0">Save your key now. It is shown only once, and your pages belong to it.</p>
       <div class="row">
         <button id="copykey" type="button" class="ghost">Copy key</button>
         <button id="downloadkey" type="button" class="ghost">Download key file</button>
@@ -289,14 +376,18 @@
 
   <div id="buy" class="panel" style="display:none">
     <h2>Buy pages</h2>
-    <p class="muted">Pay with PayPal or a debit/credit card (no PayPal account needed). The pages go onto the access key above. The smallest order is {MIN_PAGES} pages (US${MIN_ORDER_USD}); smaller orders are rounded up.</p>
+    <div class="toolexplain"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Pay with a card or with PayPal" focusable="false"><rect class="ln pf" x="12" y="28" width="66" height="44" rx="5"/><rect class="tint" x="12" y="38" width="66" height="8"/><rect class="goldf" x="20" y="52" width="13" height="10" rx="2"/><circle class="ppf" cx="118" cy="50" r="22"/><text x="118" y="58" class="pp" text-anchor="middle">P</text><text x="48" y="92" class="lbl" text-anchor="middle">debit/credit card</text><text x="118" y="92" class="lbl" text-anchor="middle">PayPal</text></svg></span><p class="muted"><b>Card or PayPal.</b> Pages go onto your key. Smallest order {MIN_PAGES} pages (US${MIN_ORDER_USD}).</p></div>
     <div class="row">
       <label style="flex:0 1 200px">Pages
         <input id="buypages" type="number" min="1" step="1" value="{MIN_PAGES}">
       </label>
       <div id="buytotal" class="muted" style="padding-bottom:10px"></div>
     </div>
-    <div id="paypal-buttons" style="margin-top:12px;max-width:420px"></div>
+    <div class="paywith" role="group" aria-label="Pay with">
+      <button id="pay-pp" class="pay-pp" type="button" data-method="paypal"><span class="pp-mark" aria-hidden="true">P</span>Pay with PayPal</button>
+      <button id="pay-card" class="pay-card" type="button" data-method="card"><span class="card-mark" aria-hidden="true"></span>Pay with debit or credit card</button>
+    </div>
+    <p class="muted" style="font-size:14px;margin:8px 0 0">Both open PayPal's secure checkout and bring you back here. We never see your card number.</p>
     <div id="buymsg" class="msg muted"></div>
   </div>
 
@@ -317,7 +408,7 @@
       <button type="button" role="tab" aria-selected="false" data-tool="cols">Your own columns<span class="new">New</span></button>
     </div>
     <div data-pane="rev">
-      <p class="muted">Pick the earlier and the later version of a bill. You see lines added, removed or changed, and the change in the total.</p>
+      <div class="toolexplain"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Two bill versions compared" focusable="false"><path class="ln pf" d="M16 18h38l10 10v54h-48z"/><path class="ln" d="M54 18v10h10"/><path class="ln thin" d="M23 36h34"/><path class="ln thin" d="M23 45h26"/><path class="ln thin" d="M23 54h34"/><path class="ln thin" d="M23 63h26"/><path class="ln thin" d="M23 72h34"/><path class="ln pf" d="M96 18h38l10 10v54h-48z"/><path class="ln" d="M134 18v10h10"/><path class="ln thin" d="M103 36h34"/><path class="ln thin" d="M103 45h26"/><path class="ln thin" d="M103 54h34"/><path class="ln thin" d="M103 63h26"/><path class="ln thin" d="M103 72h34"/><text x="40" y="100" class="lbl" text-anchor="middle">earlier</text><text x="120" y="100" class="lbl" text-anchor="middle">later</text><path class="ok" d="M86 40h6M89 37v6"/><path class="rd" d="M86 58h6"/><path class="hl" d="M101 53h34"/><path class="ln" d="M68 30L90 30"/><path class="ln" d="M85 26L90 30L85 34"/></svg></span><p class="muted"><b>Earlier bill, later bill.</b> See every change and the new total.</p></div>
       <div class="row">
         <label>Earlier bill<select id="rev-old"></select></label>
         <label>Later bill<select id="rev-new"></select></label>
@@ -327,7 +418,7 @@
       <div id="rev-out"></div>
     </div>
     <div data-pane="qvb" hidden>
-      <p class="muted">Pick a bill and a supplier quote. You see bill lines missing from the quote, extra lines, and different quantities or units.</p>
+      <div class="toolexplain"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="A quote matched line by line to the bill" focusable="false"><path class="ln pf" d="M12 16h38l10 10v56h-48z"/><path class="ln" d="M50 16v10h10"/><path class="ln thin" d="M19 34h34"/><path class="ln thin" d="M19 43h26"/><path class="ln thin" d="M19 52h34"/><path class="ln thin" d="M19 61h26"/><path class="ln thin" d="M19 70h34"/><path class="ln pf" d="M100 16h38l10 10v56h-48z"/><path class="ln" d="M138 16v10h10"/><path class="ln thin" d="M107 34h34"/><path class="ln thin" d="M107 43h26"/><path class="ln thin" d="M107 52h34"/><path class="ln thin" d="M107 61h26"/><path class="ln thin" d="M107 70h34"/><path class="ln thin" d="M58 34C78 34 82 34 102 34"/><path class="ln thin" d="M58 43C78 43 82 43 102 43"/><path class="rd dash" d="M58 52C70 52 74 60 84 60"/><path class="rd" d="M84 56l8 8M92 56l-8 8"/><text x="36" y="100" class="lbl" text-anchor="middle">your bill</text><text x="124" y="100" class="lbl" text-anchor="middle">supplier quote</text></svg></span><p class="muted"><b>Your bill, their quote.</b> See what they left out or changed.</p></div>
       <div class="row">
         <label>Bill<select id="qvb-boq"></select></label>
         <label>Supplier quote<select id="qvb-quote"></select></label>
@@ -337,7 +428,7 @@
       <div id="qvb-out"></div>
     </div>
     <div data-pane="three" hidden>
-      <p class="muted">Before you pay a supplier, pick the purchase order, the delivery note (optional) and the invoice. Read orders and delivery notes as a supplier quotation. You see lines not ordered, not delivered, over-billed or priced above the order, and how much is payable.</p>
+      <div class="toolexplain"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Order, delivery note and invoice matched" focusable="false"><path class="ln pf" d="M6 14h28l10 10v40h-38z"/><path class="ln" d="M34 14v10h10"/><path class="ln thin" d="M13 32h24"/><path class="ln thin" d="M13 41h16"/><path class="ln thin" d="M13 50h24"/><path class="ln pf" d="M61 14h28l10 10v40h-38z"/><path class="ln" d="M89 14v10h10"/><path class="ln thin" d="M68 32h24"/><path class="ln thin" d="M68 41h16"/><path class="ln thin" d="M68 50h24"/><path class="ln pf" d="M116 14h28l10 10v40h-38z"/><path class="ln" d="M144 14v10h10"/><path class="ln thin" d="M123 32h24"/><path class="ln thin" d="M123 41h16"/><path class="ln thin" d="M123 50h24"/><text x="25" y="76" class="lbl" text-anchor="middle">order</text><text x="80" y="76" class="lbl" text-anchor="middle">delivery</text><text x="135" y="76" class="lbl" text-anchor="middle">invoice</text><path class="ln thin" d="M25 80v8h110v-8M80 80v8"/><rect class="rdbox" x="48" y="90" width="64" height="16" rx="2" transform="rotate(-4 80 98)"/><text x="80" y="102" class="stamp" text-anchor="middle" transform="rotate(-4 80 98)">PAYABLE</text></svg></span><p class="muted"><b>Order, delivery note, invoice.</b> See what is over-billed and what to pay. Read orders and delivery notes as a supplier quotation first.</p></div>
       <div class="row">
         <label>Purchase order<select id="three-po"></select></label>
         <label>Delivery note<select id="three-dn"></select></label>
@@ -348,7 +439,7 @@
       <div id="three-out"></div>
     </div>
     <div data-pane="cols" hidden>
-      <p class="muted">Tick the columns you want, rename them if you like, and download one table for all documents of that type. Columns appear in the order you tick them.</p>
+      <div class="toolexplain"><span class="draw"><svg viewBox="0 0 160 110" role="img" aria-label="Pick and rename your own columns" focusable="false"><rect class="chip" x="10" y="14" width="42" height="14" rx="7"/><rect class="chip on" x="58" y="14" width="40" height="14" rx="7"/><rect class="chip on" x="104" y="14" width="46" height="14" rx="7"/><text x="31" y="24" class="lbl" text-anchor="middle">unit</text><text x="78" y="24" class="lbl wt" text-anchor="middle">item</text><text x="127" y="24" class="lbl wt" text-anchor="middle">rate</text><path class="ln dash" d="M78 30v14M127 30v14"/><rect class="ln pf" x="40" y="48" width="80" height="44" rx="1"/><rect class="tint" x="40" y="48" width="80" height="11"/><path class="ln thin" d="M80 48v44"/><path class="ln thin" d="M40 59h80"/><path class="ln thin" d="M40 70h80"/><path class="ln thin" d="M40 81h80"/><rect class="ln" fill="none" x="40" y="48" width="80" height="44" rx="1"/><text x="60" y="56.5" class="lbl" text-anchor="middle">Item</text><text x="100" y="56.5" class="lbl" text-anchor="middle">Rate</text></svg></span><p class="muted"><b>Tick, order, rename.</b> One table for all your documents.</p></div>
       <div class="row">
         <label style="flex:0 1 260px">Document type<select id="cols-schema"></select></label>
         <button id="cols-xlsx" type="button">Download Excel</button>
@@ -369,7 +460,7 @@ keyInput.addEventListener("change", () => localStorage.setItem("structura_key", 
 
 // -- Free key sign-up on this page, with copy and download so the key isn't lost --------------
 function saveKeyFile(key) {
-  const text = "StructuraMCP access key\n\n" + key + "\n\nKeep this file safe. The key holds your pages and can't be recovered.\n"
+  const text = "StructuraMCP access key\n\n" + key + "\n\nKeep this file safe. The key holds your pages.\n"
     + "Use it on " + location.origin + "/app or send 'Authorization: Bearer <key>' to the API.\n";
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
@@ -395,6 +486,34 @@ $("signupform").addEventListener("submit", async (ev) => {
   } catch (e) { signupMsg(e.message, "err"); }
   $("signup-btn").disabled = false;
 });
+// Sign in with Google (shown only when the server has a Google client id; the server checks the token).
+(async () => {
+  let cfg;
+  try { cfg = (await (await fetch("/v1/auth/config")).json()).google; } catch (e) { return; }
+  if (!cfg || !cfg.enabled || !cfg.client_id) return;
+  const sc = document.createElement("script");
+  sc.src = "https://accounts.google.com/gsi/client"; sc.async = true;
+  sc.onload = () => {
+    google.accounts.id.initialize({ client_id: cfg.client_id, callback: async (resp) => {
+      signupMsg("Checking your Google sign-in...");
+      try {
+        const r = await fetch("/v1/keys/google", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                  body: JSON.stringify({ credential: resp.credential }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(((d.error || {}).message) || ("Request failed (" + r.status + ")"));
+        keyInput.value = d.api_key;
+        localStorage.setItem("structura_key", d.api_key);
+        $("keysave").style.display = "";
+        signupMsg(d.recovered ? "Welcome back. Your new key is filled in above with your " + d.credits_pages + " pages. The old key no longer works."
+                              : "Done. Your key is filled in above with " + d.credits_pages + " free pages.", "ok");
+        loadAccount(); setupPayPal();
+      } catch (e) { signupMsg(e.message, "err"); }
+    } });
+    google.accounts.id.renderButton($("google-btn"), { theme: "outline", size: "large", text: "continue_with", width: 280 });
+    $("google-box").hidden = false;
+  };
+  document.head.appendChild(sc);
+})();
 $("copykey").onclick = async () => {
   try { await navigator.clipboard.writeText(keyInput.value.trim()); signupMsg("Key copied.", "ok"); }
   catch (e) { keyInput.type = "text"; keyInput.select(); signupMsg("Select the key above and copy it.", "warn"); }
@@ -813,8 +932,44 @@ async function loadAccount() {
   $("acct-used").textContent = u.pages_billed;
   $("acct-spent").textContent = money(u.amount_usd);
   $("acct-free").textContent = u.free_repeats;
-  if (u.credit_balance_pages !== null && u.credit_balance_pages !== undefined && u.credit_balance_pages < 10) setupPayPal();
+  const left = u.credit_balance_pages;
+  const low = left !== null && left !== undefined && left < 20;
+  $("acct-low").hidden = !low;
+  if (low) $("acct-low").textContent = left === 0
+    ? "You have no pages left. Buy pages below to keep reading files; checks and downloads stay free."
+    : `Only ${left} pages left. Buy more below so a big batch doesn't stop halfway.`;
+  if (low) setupPayPal();
+  drawChart();
 }
+async function drawChart() {
+  const h = await keyGet("/v1/usage/history?months=6").catch(() => null);
+  const box = $("acct-chart");
+  if (!h || !h.months || !h.months.some((m) => m.pages_billed > 0)) { box.hidden = true; return; }
+  const ms = [...h.months].reverse(), max = Math.max(...ms.map((m) => m.pages_billed), 1);
+  const W = 560, H = 150, bw = W / ms.length;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H + 34}" role="img" aria-label="Pages used per month">
+    <line class="base" x1="0" x2="${W}" y1="${H}" y2="${H}"/>
+    ${ms.map((m, i) => { const bh = Math.round((m.pages_billed / max) * (H - 22)); const x = i * bw + bw * 0.22;
+      return `<rect class="bar${i === ms.length - 1 ? " now" : ""}" x="${x}" y="${H - bh}" width="${bw * 0.56}" height="${bh}" rx="2"/>
+        <text x="${x + bw * 0.28}" y="${H - bh - 6}" text-anchor="middle">${m.pages_billed}</text>
+        <text x="${x + bw * 0.28}" y="${H + 18}" text-anchor="middle">${esc(m.month)}</text>`; }).join("")}
+  </svg><p class="muted" style="margin:2px 0 0;font-size:14px">Pages used per month. This month is in red.</p>`;
+  box.hidden = false;
+}
+$("acct-rotate").onclick = async () => {
+  if (!confirm("Make a new key? Your pages and receipts move to it, and the current key stops working everywhere you use it.")) return;
+  try {
+    const d = await keyPost("/v1/keys/rotate", {});
+    keyInput.value = d.api_key;
+    localStorage.setItem("structura_key", d.api_key);
+    $("signup").style.display = "";
+    $("signupform").style.display = "none";
+    $("keysave").style.display = "";
+    signupMsg("Here is your new key, with " + d.credits_pages + " pages. Save it now; the old key no longer works.", "ok");
+    $("signup").scrollIntoView({ behavior: "smooth", block: "center" });
+    loadAccount();
+  } catch (e) { $("acct-table").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+};
 $("acct-refresh").onclick = loadAccount;
 $("acct-history").onclick = async () => {
   const h = await keyGet("/v1/usage/history?months=6").catch(() => null);
@@ -918,31 +1073,26 @@ async function setupPayPal() {
     if (!r.ok) return;
     paypalCfg = await r.json();
   } catch (e) { return; }
-  if (!paypalCfg.enabled || !paypalCfg.client_id) return;
+  if (!paypalCfg.enabled) return;
   paypalLoaded = true;
   $("buy").style.display = "";
   $("buypages").min = paypalCfg.min_pages;
   showTotal();
-  const script = document.createElement("script");
-  script.src = "https://www.paypal.com/sdk/js?client-id=" + encodeURIComponent(paypalCfg.client_id) + "&currency=USD&intent=capture";
-  script.onerror = () => buyMsg("PayPal could not be loaded. Check your connection or ad blocker and reload the page.", "err");
-  script.onload = () => {
-    window.paypal.Buttons({
-      style: { layout: "vertical", label: "pay" },
-      createOrder: async () => {
-        const n = buyPages();
-        if (n < 1) { buyMsg("Enter how many pages you want.", "err"); throw new Error("no pages"); }
-        buyMsg(n < paypalCfg.min_pages ? `The smallest order is ${paypalCfg.min_pages} pages, so you will get ${paypalCfg.min_pages}.` : "");
-        try { return (await keyPost("/v1/credits/paypal/order", { pages: n })).order_id; }
-        catch (e) { buyMsg(e.message, "err"); throw e; }
-      },
-      onApprove: async (data) => { try { await capturePayPal(data.orderID); } catch (e) { buyMsg(e.message, "err"); } },
-      onCancel: () => buyMsg("Payment cancelled. Nothing was charged."),
-      onError: () => buyMsg("PayPal could not finish the payment. Nothing was added; please try again.", "err"),
-    }).render("#paypal-buttons");
-  };
-  document.head.appendChild(script);
 }
+// Two clear choices. Both open PayPal's checkout ("card" opens straight on the card form) and come back to
+// this page, which then confirms the payment. Money only comes in: the server creates and captures orders.
+document.querySelectorAll(".paywith button").forEach((b) => b.addEventListener("click", async () => {
+  const n = buyPages(), method = b.dataset.method;
+  if (n < 1) return buyMsg("Enter how many pages you want.", "err");
+  const all = document.querySelectorAll(".paywith button");
+  all.forEach((x) => { x.disabled = true; });
+  buyMsg(method === "card" ? "Opening the secure card form..." : "Opening PayPal...");
+  try {
+    const d = await keyPost("/v1/credits/paypal/order", { pages: n, method });
+    localStorage.setItem("structura_key", keyInput.value.trim());
+    window.location.href = d.approve_url;
+  } catch (e) { buyMsg(e.message, "err"); all.forEach((x) => { x.disabled = false; }); }
+}));
 $("buypages").addEventListener("input", showTotal);
 keyInput.addEventListener("change", setupPayPal);
 setupPayPal();

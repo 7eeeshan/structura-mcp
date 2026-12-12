@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     paypal_env: str = Field("live", alias="PAYPAL_ENV")  # live (default) | sandbox
     paypal_api_base: str = Field("", alias="PAYPAL_API_BASE")  # optional override, e.g. for tests
 
+    # --- Sign in with Google (optional): a Google OAuth web client id; empty turns it off ---------
+    google_client_id: str = Field("", alias="GOOGLE_CLIENT_ID")
+
     def default_llm_model(self) -> str:
         if self.llm_model:
             return self.llm_model

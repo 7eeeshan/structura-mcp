@@ -97,6 +97,20 @@ async def record_purchase(redis: Any, key_id: str, provider: str, order_id: str,
     await redis.ltrim(key, 0, PURCHASES_KEPT - 1)
 
 
+def email_hash_for(email: str) -> str:
+    return hashlib.sha256(email.strip().lower().encode()).hexdigest()[:32]
+
+
+async def current_key_id(redis: Any, key_id: str, hops: int = 10) -> str:
+    """Follows a replaced key to the key that holds its pages now (keys are replaced by rotation or recovery)."""
+    for _ in range(hops):
+        nxt = await redis.hget(f"{PREFIX}key:{key_id}", "replaced_by")
+        if not nxt:
+            return key_id
+        key_id = nxt.decode() if isinstance(nxt, bytes) else nxt
+    return key_id
+
+
 @dataclass
 class Account:
     key_id: str
@@ -231,14 +245,8 @@ class BillingService:
             await self.redis.incrby(f"{PREFIX}credits:{kid}", initial)
         return {"api_key": api_key, "key_id": kid, "plan": plan, "credits_pages": initial}
 
-    async def signup(self, email: str, client_ip: str) -> dict[str, Any]:
-        """Self-serve key with the configured free trial pages; one per email, rate limited per IP."""
-        email = email.strip().lower()
-        if not EMAIL_RE.fullmatch(email) or len(email) > 254:
-            raise BillingError("invalid_email", "That email address does not look valid.",
-                               "Send JSON {\"email\": \"you@example.com\"}.")
+    async def _check_signup_limits(self, client_ip: str) -> list[tuple[str, int]]:
         day = datetime.now(UTC).strftime("%Y%m%d")
-        email_hash = hashlib.sha256(email.encode()).hexdigest()[:32]
         limits = [
             (f"{PREFIX}signup:ip:{day}:{client_ip}", self.settings.signup_per_ip_per_day),
             (f"{PREFIX}signup:all:{day}", self.settings.signup_global_per_day),
@@ -249,19 +257,96 @@ class BillingService:
                                    "Try again tomorrow, or buy credits with an existing key via POST /v1/credits/checkout.")
                 err.status_code = 429
                 raise err
-        if not await self.redis.set(f"{PREFIX}signup:email:{email_hash}", "1", nx=True):
-            err = BillingError("email_already_registered", "A key was already issued for this email.",
-                               "Use your existing key; buy more pages with POST /v1/credits/checkout.")
-            err.status_code = 409
-            raise err
+        return limits
+
+    async def _count_signup(self, limits: list[tuple[str, int]]) -> None:
         for key, _ in limits:
             pipe = self.redis.pipeline()
             pipe.incr(key)
             pipe.expire(key, 60 * 60 * 26)
             await pipe.execute()
+
+    async def _new_signup_key(self, email: str, email_hash: str, via: str) -> dict[str, Any]:
         created = await self.create_api_key(f"signup:{email_hash}", "prepaid", self.settings.free_trial_pages)
-        await self.redis.hset(f"{PREFIX}key:{created['key_id']}", "email", email)
+        await self.redis.hset(f"{PREFIX}key:{created['key_id']}", mapping={"email": email, "signup_via": via})
+        # The email now points at its key, so a verified sign-in (Google) can replace a lost key later.
+        await self.redis.set(f"{PREFIX}signup:email:{email_hash}", created["key_id"])
         return created
+
+    async def signup(self, email: str, client_ip: str) -> dict[str, Any]:
+        """Self-serve key with the configured free trial pages; one per email, rate limited per IP."""
+        email = email.strip().lower()
+        if not EMAIL_RE.fullmatch(email) or len(email) > 254:
+            raise BillingError("invalid_email", "That email address does not look valid.",
+                               "Send JSON {\"email\": \"you@example.com\"}.")
+        email_hash = email_hash_for(email)
+        limits = await self._check_signup_limits(client_ip)
+        if not await self.redis.set(f"{PREFIX}signup:email:{email_hash}", "pending", nx=True):
+            err = BillingError("email_already_registered", "A key was already issued for this email.",
+                               "Use your existing key; buy more pages with POST /v1/credits/checkout. "
+                               "Lost it? Sign in with Google with this email to get a new key with your pages.")
+            err.status_code = 409
+            raise err
+        await self._count_signup(limits)
+        return await self._new_signup_key(email, email_hash, "email")
+
+    async def google_signin(self, email: str, client_ip: str) -> dict[str, Any]:
+        """Key for a Google-verified email: a new key with the free pages the first time; after that a
+        replacement key that keeps the pages and purchases (the old key stops working)."""
+        email = email.strip().lower()
+        email_hash = email_hash_for(email)
+        mapping = await self.redis.get(f"{PREFIX}signup:email:{email_hash}")
+        current = mapping.decode() if isinstance(mapping, bytes) else mapping
+        if current is None:
+            limits = await self._check_signup_limits(client_ip)
+            if await self.redis.set(f"{PREFIX}signup:email:{email_hash}", "pending", nx=True):
+                await self._count_signup(limits)
+                created = await self._new_signup_key(email, email_hash, "google")
+                return {**created, "recovered": False}
+            mapping = await self.redis.get(f"{PREFIX}signup:email:{email_hash}")
+            current = mapping.decode() if isinstance(mapping, bytes) else mapping
+        old_kid = await current_key_id(self.redis, current) if current and current not in ("1", "pending") else None
+        if not old_kid or not await self.redis.exists(f"{PREFIX}key:{old_kid}"):
+            err = BillingError("key_not_recoverable", "A key was issued for this email before recovery was possible.",
+                               "Use the key you saved at sign-up (check for the downloaded key file), "
+                               "or contact support from this email.")
+            err.status_code = 409
+            raise err
+        rotated = await self.rotate_key(old_kid, reason="google_recovery")
+        await self.redis.set(f"{PREFIX}signup:email:{email_hash}", rotated["key_id"])  # even if the key had no email
+        return {**rotated, "recovered": True}
+
+    async def rotate_key(self, old_kid: str, reason: str = "rotated") -> dict[str, Any]:
+        """Issues a new key that carries over the pages, receipts and settings; the old key stops working."""
+        raw = await self.redis.hgetall(f"{PREFIX}key:{old_kid}")
+        rec = {(k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
+               for k, v in raw.items()}
+        if not rec:
+            raise AuthError("invalid_api_key", "The API key is not recognised.", "")
+        if rec.get("status") != "active":
+            raise Forbidden("account_suspended", f"This API key is {rec.get('status')}.",
+                            "Only an active key can be replaced.")
+        api_key = API_KEY_PREFIX + secrets.token_urlsafe(32)
+        kid = key_id_for(api_key)
+        new_rec = {k: v for k, v in rec.items() if k not in {"replaced_by", "replaced_at", "status"}}
+        new_rec.update({"status": "active", "created_at": datetime.now(UTC).isoformat(), "replaces": old_kid})
+        await self.redis.hset(f"{PREFIX}key:{kid}", mapping=new_rec)
+        # Point the old key at the new one first, so a payment landing mid-way follows it to the new key.
+        await self.redis.hset(f"{PREFIX}key:{old_kid}", mapping={
+            "status": "revoked", "replaced_by": kid, "replaced_at": datetime.now(UTC).isoformat(),
+            "revoked_reason": reason})
+        moved = int(await self.redis.getset(f"{PREFIX}credits:{old_kid}", 0) or 0)
+        await self.redis.delete(f"{PREFIX}credits:{old_kid}")
+        balance = int(await self.redis.incrby(f"{PREFIX}credits:{kid}", moved))
+        if await self.redis.exists(f"{PREFIX}purchases:{old_kid}"):
+            await self.redis.rename(f"{PREFIX}purchases:{old_kid}", f"{PREFIX}purchases:{kid}")
+        if rec.get("stripe_customer_id"):
+            await self.redis.hset(f"{PREFIX}stripe_customers", rec["stripe_customer_id"], kid)
+        if rec.get("email"):
+            await self.redis.set(f"{PREFIX}signup:email:{email_hash_for(rec['email'])}", kid)
+        logger.info("KEY_ROTATED old=%s new=%s reason=%s pages=%s", old_kid[:8], kid[:8], reason, moved)
+        return {"api_key": api_key, "key_id": kid, "plan": rec.get("plan", "prepaid"), "credits_pages": balance,
+                "replaced_key_id": old_kid}
 
     async def account_for_key(self, api_key: str) -> Account | None:
         kid = key_id_for(api_key)
@@ -291,6 +376,9 @@ class BillingService:
                 raise AuthError("invalid_api_key", "The API key is not recognised.",
                                 "Send 'Authorization: Bearer sk_struct_...' or 'X-API-Key'; or pay per request "
                                 "with an 'X-Payment-Proof' header.")
+            if account.status == "revoked":
+                raise Forbidden("key_replaced", "This API key was replaced by a newer key and no longer works.",
+                                "Use the new key; your pages moved to it. Lost it? Sign in with Google again.")
             if account.status != "active":
                 raise Forbidden("account_suspended", f"This API key is {account.status}.",
                                 "Settle the outstanding Stripe invoice or contact support; the key reactivates "
@@ -482,6 +570,7 @@ class BillingService:
             meta = obj.get("metadata") or {}
             kid, pages = meta.get("structura_key_id"), int(meta.get("structura_pages") or 0)
             if kid and pages and obj.get("payment_status") == "paid":
+                kid = await current_key_id(self.redis, kid)
                 await self.add_credits(kid, pages)
                 total = obj.get("amount_total")
                 await self.record_purchase(kid, "stripe", str(obj.get("id") or event_id), pages,

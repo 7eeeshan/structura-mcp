@@ -37,7 +37,9 @@ Base URL: {BASE_URL}
 - POST /v1/export/xlsx {schema, document} -> Excel workbook with live totals; POST /v1/export/xlsx/compare [quotes] -> comparison workbook; POST /v1/export/xlsx/batch {files: [{name, schema, document}]} -> one workbook for up to 500 documents  (free)
 - POST /v1/keys {"email": "..."}  (free API key with trial pages)
 - GET  /v1/usage, GET /v1/usage/history?months=6, GET /v1/credits/purchases (receipts), POST /v1/credits/checkout {"pages": 500}  (Stripe card checkout)
-- PayPal top-up (PayPal balance or debit/credit card): POST /v1/credits/paypal/order {"pages": 500} -> {order_id, approve_url} (smallest order 100 pages; fewer is rounded up to 100); open approve_url and pay; then POST /v1/credits/paypal/capture {"order_id": "..."} -> {status, pages_added, credit_balance_pages}. Capturing twice never adds pages twice. GET /v1/credits/paypal/config shows whether PayPal is on.
+- PayPal top-up (PayPal balance or debit/credit card): POST /v1/credits/paypal/order {"pages": 500, "method": "paypal" | "card"} -> {order_id, approve_url} ("card" opens the debit/credit card form, no PayPal account needed) (smallest order 100 pages; fewer is rounded up to 100); open approve_url and pay; then POST /v1/credits/paypal/capture {"order_id": "..."} -> {status, pages_added, credit_balance_pages}. Capturing twice never adds pages twice. GET /v1/credits/paypal/config shows whether PayPal is on.
+- Replace a key: POST /v1/keys/rotate (with the key) -> a new key; pages and receipts move to it and the old key stops working.
+- Sign in with Google (when the server has it on; GET /v1/auth/config): POST /v1/keys/google {"credential": "<Google ID token>"} -> a free key the first time, or a replacement key that keeps the pages of a lost key for the same email.
 
 ## Schemas
 
