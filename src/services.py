@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from redis.asyncio import Redis
 
+from src.billing.google_auth import GoogleAuth
 from src.billing.guardrails import Guardrails
 from src.billing.metering import Account, BillingService, StripeGateway, StripeReporter
 from src.billing.paypal import PayPalService
@@ -32,6 +33,7 @@ class Services:
     pipeline: ExtractionPipeline
     reporter: StripeReporter
     paypal: PayPalService
+    google: GoogleAuth
 
 
 _services: Services | None = None
@@ -40,7 +42,7 @@ _services: Services | None = None
 def build_services(settings: Settings | None = None, redis: Redis | None = None,
                    llm: StructuredLLM | None | Literal["auto"] = "auto",
                    gateway: StripeGateway | None = None, proof_verifier: Any = None,
-                   paypal_transport: Any = None) -> Services:
+                   paypal_transport: Any = None, google_transport: Any = None) -> Services:
     settings = settings or get_settings()
     redis = redis or Redis.from_url(settings.redis_url)
     guardrails = Guardrails(redis, settings)
@@ -48,7 +50,7 @@ def build_services(settings: Settings | None = None, redis: Redis | None = None,
     billing = BillingService(redis, settings, guardrails, gateway, proof_verifier)
     pipeline = ExtractionPipeline(redis, settings, guardrails, build_llm(settings) if llm == "auto" else llm)
     return Services(settings, redis, guardrails, billing, pipeline, StripeReporter(redis, gateway, settings),
-                    PayPalService(redis, settings, paypal_transport))
+                    PayPalService(redis, settings, paypal_transport), GoogleAuth(settings, google_transport))
 
 
 def set_services(services: Services | None) -> None:

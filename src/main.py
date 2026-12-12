@@ -177,6 +177,8 @@ class CheckoutRequest(BaseModel):
 class PayPalOrderRequest(BaseModel):
     pages: int = Field(..., ge=1, le=100_000,
                        description="Number of page credits to buy; fewer than 100 is rounded up to 100")
+    method: Literal["paypal", "card"] = Field(
+        "paypal", description="'card' opens a debit/credit card form (no PayPal account needed); 'paypal' opens PayPal")
 
 
 class PayPalCaptureRequest(BaseModel):
@@ -185,6 +187,11 @@ class PayPalCaptureRequest(BaseModel):
 
 class SignupRequest(BaseModel):
     email: str = Field(..., description="Contact email; one free key per address")
+
+
+class GoogleSignInRequest(BaseModel):
+    credential: str = Field(..., min_length=10, max_length=4096,
+                            description="The ID token that Google Identity Services gives the page")
 
 
 class CreateKeyRequest(BaseModel):
@@ -698,6 +705,30 @@ def create_app(services: Services | None = None) -> FastAPI:
                                    "Buy more pages with POST /v1/credits/checkout or "
                                    "POST /v1/credits/paypal/order."}
 
+    @app.get("/v1/auth/config", tags=["billing"], summary="Which sign-in options this server offers (public)")
+    async def auth_config(svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return svc.google.public_config()
+
+    @app.post("/v1/keys/google", tags=["billing"],
+              summary="Sign in with Google: a free key the first time, or a replacement key that keeps your pages")
+    async def google_signin(body: GoogleSignInRequest, request: Request,
+                            svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        email = await svc.google.verified_email(body.credential)
+        client_ip = request.client.host if request.client else "unknown"
+        created = await svc.billing.google_signin(email, client_ip)
+        note = ("Your pages and receipts moved to this new key; the old key no longer works."
+                if created.get("recovered") else "Your free trial pages are on this key.")
+        return {**created, "email": email, "notice": note}
+
+    @app.post("/v1/keys/rotate", tags=["billing"],
+              summary="Replace this key with a new one; pages and receipts move over and the old key stops working")
+    async def rotate_key(account: Account = Depends(keyed_account),
+                         svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        if account.plan == "proof":
+            raise AgentError("invalid_request", "Payment-proof requests have no key to replace.", "", status=400)
+        rotated = await svc.billing.rotate_key(account.key_id)
+        return {**rotated, "notice": "Save the new key now. The old key no longer works."}
+
     @app.get("/v1/usage", tags=["billing"])
     async def usage(month: str | None = None, account: Account = Depends(keyed_account),
                     svc: Services = Depends(services_dep)) -> dict[str, Any]:
@@ -749,7 +780,7 @@ def create_app(services: Services | None = None) -> FastAPI:
               summary="Create a PayPal order to buy page credits (PayPal balance or debit/credit card)")
     async def paypal_order(body: PayPalOrderRequest, account: Account = Depends(keyed_account),
                            svc: Services = Depends(services_dep)) -> dict[str, Any]:
-        return await svc.paypal.create_order(account.key_id, body.pages)
+        return await svc.paypal.create_order(account.key_id, body.pages, body.method)
 
     @app.post("/v1/credits/paypal/capture", tags=["billing"],
               summary="Capture an approved PayPal order and add its page credits (safe to call twice)")

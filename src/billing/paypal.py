@@ -30,7 +30,7 @@ import httpx
 from redis.asyncio import Redis
 
 from src.billing.guardrails import PREFIX
-from src.billing.metering import BillingError, record_purchase
+from src.billing.metering import BillingError, current_key_id, record_purchase
 from src.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -164,8 +164,14 @@ class PayPalService:
         return _error("payment_provider_error", "PayPal could not be reached.", "Retry in a minute.", 502)
 
     # -- orders ------------------------------------------------------------------------
-    async def create_order(self, key_id: str, pages: int) -> dict[str, Any]:
+    async def create_order(self, key_id: str, pages: int, method: str = "paypal") -> dict[str, Any]:
+        """Start a checkout. ``method="card"`` opens PayPal's page on its debit/credit card form, so the
+        buyer pays by card without a PayPal account; ``"paypal"`` opens the PayPal sign-in. Either way the
+        money only comes in: this is an order to capture, never a payout or refund."""
         cfg = self._require()
+        if method not in ("paypal", "card"):
+            raise _error("invalid_request", "method must be 'paypal' or 'card'.",
+                         "Send JSON {\"pages\": 500, \"method\": \"card\"}.", 422)
         if not 1 <= pages <= MAX_PAGES:
             raise _error("invalid_request", f"pages must be between 1 and {MAX_PAGES}.",
                          "Send JSON {\"pages\": 500}.", 422)
@@ -186,6 +192,8 @@ class PayPalService:
                 "brand_name": "StructuraMCP",
                 "shipping_preference": "NO_SHIPPING",
                 "user_action": "PAY_NOW",
+                # BILLING opens the guest debit/credit card form; LOGIN opens the PayPal sign-in.
+                "landing_page": "BILLING" if method == "card" else "LOGIN",
                 "return_url": f"{base}/app?paypal=return",
                 "cancel_url": f"{base}/app?paypal=cancel",
             },
@@ -199,12 +207,12 @@ class PayPalService:
             raise _error("payment_provider_error", "PayPal could not start the checkout.", "Retry in a minute.", 502)
         record_key = f"{PREFIX}paypal:order:{order_id}"
         await self.redis.hset(record_key, mapping={
-            "key_id": key_id, "pages": str(pages), "amount": value, "currency": CURRENCY,
+            "key_id": key_id, "pages": str(pages), "amount": value, "currency": CURRENCY, "method": method,
             "created_at": datetime.now(UTC).isoformat(), "status": "created",
         })
         await self.redis.expire(record_key, ORDER_TTL_S)
         out = {"order_id": order_id, "approve_url": approve_url, "amount_usd": value, "pages": pages,
-               "currency": CURRENCY}
+               "currency": CURRENCY, "method": method}
         if requested < pages:
             out["notice"] = f"The smallest order is {MIN_PAGES} pages, so {requested} was rounded up to {MIN_PAGES}."
         return out
@@ -224,7 +232,8 @@ class PayPalService:
     async def _credit(self, order_id: str, record: dict[str, str], capture: dict[str, Any], via: str) -> dict[str, Any]:
         """Adds the order's pages once, after checking the captured amount against the stored one."""
         amount = capture.get("amount") or {}
-        key_id, pages = record["key_id"], int(record["pages"])
+        # If the buyer replaced their key after ordering, the pages go to the key that holds them now.
+        key_id, pages = await current_key_id(self.redis, record["key_id"]), int(record["pages"])
         if amount.get("currency_code") != record["currency"] or amount.get("value") != record["amount"]:
             logger.error("PAYPAL_AMOUNT_MISMATCH order=%s capture=%s got %s %s expected %s %s", order_id,
                          capture.get("id"), amount.get("currency_code"), amount.get("value"),
@@ -255,12 +264,13 @@ class PayPalService:
         """
         cfg = self._require()
         record = await self._order_record(order_id)
-        if record is None or (key_id is not None and record.get("key_id") != key_id):
+        owner = await current_key_id(self.redis, record["key_id"]) if record and record.get("key_id") else None
+        if record is None or (key_id is not None and key_id not in (record.get("key_id"), owner)):
             raise _error("not_found", "PayPal order not found for this API key.",
                          "Create one with POST /v1/credits/paypal/order using the same key.", 404)
         if await self.redis.exists(self._credited_key(order_id)):
             return {"status": "already_credited", "order_id": order_id, "pages_added": 0,
-                    "credit_balance_pages": await self._balance(record["key_id"])}
+                    "credit_balance_pages": await self._balance(owner or record["key_id"])}
         path = f"/v2/checkout/orders/{quote(order_id, safe='')}"
         status, data = await self._call(cfg, "POST", f"{path}/capture", {}, request_id=f"cap-{order_id}")
         if status >= 400 and any(d.get("issue") == "ORDER_ALREADY_CAPTURED" for d in data.get("details") or []):
@@ -283,7 +293,7 @@ class PayPalService:
             await self.redis.hset(f"{PREFIX}paypal:order:{order_id}", "status", "pending")
             await self.redis.expire(f"{PREFIX}paypal:order:{order_id}", PENDING_TTL_S)
             return {"status": "pending", "order_id": order_id, "pages_added": 0,
-                    "credit_balance_pages": await self._balance(record["key_id"]),
+                    "credit_balance_pages": await self._balance(owner or record["key_id"]),
                     "notice": "PayPal is still checking this payment; pages are added automatically when it clears."}
         if capture.get("status") != "COMPLETED":
             await self.redis.hset(f"{PREFIX}paypal:order:{order_id}", "status", "failed")
