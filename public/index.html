@@ -55,7 +55,24 @@
   .hero::before { content:""; position:absolute; inset:auto -20% -10% -20%; height:62%;
           background-image:linear-gradient(rgba(127,211,232,.22) 1px, transparent 1px), linear-gradient(90deg, rgba(127,211,232,.22) 1px, transparent 1px);
           background-size:56px 56px; transform:perspective(600px) rotateX(62deg); transform-origin:50% 100%;
-          mask-image:linear-gradient(transparent, #000 45%); -webkit-mask-image:linear-gradient(transparent, #000 45%); pointer-events:none; }
+          mask-image:linear-gradient(transparent, #000 45%); -webkit-mask-image:linear-gradient(transparent, #000 45%); pointer-events:none;
+          animation:floor 6s linear infinite; }
+  @keyframes floor { from { background-position:0 0; } to { background-position:0 56px; } }
+  /* Line drawings behind the hero and the features: a tower crane at dusk and a building elevation */
+  .sky { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+  .sky .sun { position:absolute; right:6%; bottom:-120px; width:420px; height:420px; border-radius:50%;
+              background:radial-gradient(circle, rgba(255,190,120,.55), rgba(255,159,90,.12) 55%, transparent 70%); animation:glow 9s ease-in-out infinite alternate; }
+  @keyframes glow { from { transform:scale(.94); opacity:.8; } to { transform:scale(1.06); opacity:1; } }
+  .sky .crane { position:absolute; left:41%; bottom:0; width:300px; height:auto; opacity:.32; }
+  .sky .crane .jib { transform-origin:118px 62px; animation:slew 14s ease-in-out infinite alternate; }
+  @keyframes slew { from { transform:rotate(-2.5deg); } to { transform:rotate(2.5deg); } }
+  .sky .crane .hook { animation:hook 7s ease-in-out infinite alternate; }
+  @keyframes hook { from { transform:translateY(0); } to { transform:translateY(26px); } }
+  .sky .star { position:absolute; width:2px; height:2px; background:#fff; border-radius:50%; opacity:.5; animation:twinkle 4s ease-in-out infinite; }
+  @keyframes twinkle { 50% { opacity:.12; } }
+  section.print { position:relative; overflow:hidden; }
+  section.print > .wrap { position:relative; }
+  .elev { position:absolute; right:-40px; top:30px; width:440px; opacity:.5; pointer-events:none; }
   .hero .wrap { position:relative; display:grid; grid-template-columns:1fr 1.08fr; gap:40px; align-items:center; padding-top:64px; padding-bottom:88px; }
   h1 { font:800 clamp(38px,5.2vw,64px)/1.02 var(--head); font-stretch:118%; letter-spacing:-.03em; margin:0 0 20px; }
   .hero .lead { font-size:19px; color:#c9d6ea; max-width:32em; margin:0 0 26px; }
@@ -98,7 +115,7 @@
   .tbl table { font-size:12px; }
   .tbl th, .tbl td { padding:5px 6px; }
   .tbl th { font-size:11px; }
-  .tbl tr.row { opacity:0; transform:translateY(6px); transition:opacity .4s, transform .4s, background .4s; }
+  .tbl tr.ln { opacity:0; transform:translateY(6px); transition:opacity .4s, transform .4s, background .4s; }
   .tbl .flag { position:absolute; right:-18px; bottom:-26px; background:var(--marker); color:var(--ink); font:700 12px/1.25 var(--body); padding:7px 9px; border:2px solid var(--ink); border-radius:4px;
                transform:translateZ(30px) rotate(3deg) scale(.6); opacity:0; transition:transform .5s cubic-bezier(.3,1.6,.5,1), opacity .3s; max-width:150px; }
   .tbl .tot { font-size:12px; margin:8px 0 0; opacity:0; transition:opacity .4s; }
@@ -116,8 +133,8 @@
   [data-step="1"] .pdf, [data-step="2"] .pdf, [data-step="3"] .pdf, [data-step="4"] .pdf { opacity:1; }
   [data-step="2"] .pdf, [data-step="3"] .pdf, [data-step="4"] .pdf { transform:translateZ(-60px) translate(-10px,-6px); opacity:.85; }
   [data-step="2"] .tbl, [data-step="3"] .tbl, [data-step="4"] .tbl { opacity:1; transform:translateZ(70px); }
-  [data-step="2"] .tbl tr.row, [data-step="3"] .tbl tr.row, [data-step="4"] .tbl tr.row { opacity:1; transform:none; }
-  .tbl tr.row:nth-child(3) { transition-delay:.15s; } .tbl tr.row:nth-child(4) { transition-delay:.3s; } .tbl tr.row:nth-child(5) { transition-delay:.45s; }
+  [data-step="2"] .tbl tr.ln, [data-step="3"] .tbl tr.ln, [data-step="4"] .tbl tr.ln { opacity:1; transform:none; }
+  .tbl tr.ln:nth-child(3) { transition-delay:.15s; } .tbl tr.ln:nth-child(4) { transition-delay:.3s; } .tbl tr.ln:nth-child(5) { transition-delay:.45s; }
   [data-step="3"] .tbl .tot, [data-step="4"] .tbl .tot { opacity:1; }
   [data-step="3"] .tbl tr.hl td, [data-step="4"] .tbl tr.hl td { background:var(--marker-soft); }
   [data-step="3"] .tbl .flag, [data-step="4"] .tbl .flag { opacity:1; transform:translateZ(30px) rotate(3deg) scale(1); }
@@ -145,6 +162,11 @@
   section.dark { background:linear-gradient(180deg, var(--night) 0%, var(--night-2) 100%); color:#fff; border-bottom:0; }
   section.dark .intro { color:#c9d6ea; }
   section.dark pre { background:#081430; border:1px solid rgba(127,211,232,.2); }
+  section.band { background:radial-gradient(55% 90% at 100% 0%, rgba(127,211,232,.2), transparent 60%), linear-gradient(180deg, #0f2147 0%, var(--night-2) 100%); color:#fff; border-bottom:0; }
+  section.band .intro { color:#c9d6ea; }
+  section.band .figures div { border-top-color:var(--marker); }
+  section.band .figures span { color:#c9d6ea; }
+  section.dusk { background:radial-gradient(60% 70% at 90% 100%, rgba(255,159,90,.22), transparent 70%), linear-gradient(180deg, var(--paper) 0%, #fbf3ea 100%); }
   h2 { font:800 clamp(28px,3.4vw,42px)/1.1 var(--head); font-stretch:110%; letter-spacing:-.02em; margin:0 0 14px; max-width:22em; }
   .intro { color:var(--ink-2); max-width:40em; margin:0 0 40px; font-size:18px; }
 
@@ -213,8 +235,9 @@
   footer .wrap { display:flex; gap:24px; flex-wrap:wrap; justify-content:space-between; }
 
   @media (prefers-reduced-motion:reduce) {
-    .rig, .layer, .tbl tr.row, .tbl .flag { transition:none !important; }
+    .rig, .layer, .tbl tr.ln, .tbl .flag { transition:none !important; }
     [data-step="1"] .beam { animation:none; }
+    .hero::before, .sky .sun, .sky .crane .jib, .sky .crane .hook, .sky .star { animation:none; }
     html { scroll-behavior:auto; }
   }
   @media (max-width:980px) {
@@ -224,6 +247,7 @@
     .nav nav { display:none; }
     .nav .btn { margin-left:auto; }
     .stage { height:420px; }
+    .sky .crane { left:auto; right:-40px; opacity:.2; } .elev { display:none; }
   }
   @media (max-width:620px) {
     .jobs, .figures, ol.steps { grid-template-columns:1fr; }
@@ -249,6 +273,20 @@
 </header>
 
 <div class="hero">
+<div class="sky" aria-hidden="true">
+  <div class="sun"></div>
+  <span class="star" style="left:12%;top:18%"></span><span class="star" style="left:33%;top:9%;animation-delay:1s"></span>
+  <span class="star" style="left:58%;top:14%;animation-delay:2s"></span><span class="star" style="left:76%;top:7%;animation-delay:.5s"></span>
+  <span class="star" style="left:91%;top:22%;animation-delay:3s"></span>
+  <svg class="crane" viewBox="0 0 300 420" fill="none" stroke="#7fd3e8" stroke-width="2" stroke-linejoin="round">
+    <path d="M104 420V70h28v350M104 70l28 28M132 70l-28 28M104 98l28 28M132 98l-28 28M104 126l28 28M132 126l-28 28M104 154l28 28M132 154l-28 28M104 182l28 28M132 182l-28 28M104 210l28 28M132 210l-28 28M104 238l28 28M132 238l-28 28M104 266l28 28M132 266l-28 28M104 294l28 28M132 294l-28 28M104 322l28 28M132 322l-28 28M104 350l28 28M132 350l-28 28M90 420h56"/>
+    <g class="jib">
+      <path d="M118 20v42M14 62h282M14 74h282M118 20L14 62M118 20L296 62M40 62l12 12M70 62l12 12M150 62l12 12M180 62l12 12M210 62l12 12M240 62l12 12M270 62l12 12M14 62v24h40V74"/>
+      <g class="hook"><path d="M236 74v120"/><path d="M228 194h16v12h-16zM236 206v8a5 5 0 1 0 5 5"/></g>
+    </g>
+  </svg>
+</div>
+
   <div class="wrap">
     <div>
       <h1>Your bills, quotes and drawings, read and checked line by line.</h1>
@@ -297,10 +335,10 @@
             <h3>Section A: Substructure</h3>
             <table>
               <tr><th>Item</th><th>Description</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th></tr>
-              <tr class="row"><td>A1.1</td><td>Excavation, m&sup3;</td><td class="n">420</td><td class="n">3.250</td><td class="n">1,365.000</td></tr>
-              <tr class="row"><td>A1.2</td><td>Blinding 75 mm, m&sup2;</td><td class="n">180</td><td class="n">4.800</td><td class="n">864.000</td></tr>
-              <tr class="row hl"><td>A1.3</td><td>RC C35 footings, m&sup3;</td><td class="n">64</td><td class="n">58.500</td><td class="n">3,474.000</td></tr>
-              <tr class="row"><td></td><td><b>Stated total</b></td><td></td><td></td><td class="n"><b>5,703.000</b></td></tr>
+              <tr class="ln"><td>A1.1</td><td>Excavation, m&sup3;</td><td class="n">420</td><td class="n">3.250</td><td class="n">1,365.000</td></tr>
+              <tr class="ln"><td>A1.2</td><td>Blinding 75 mm, m&sup2;</td><td class="n">180</td><td class="n">4.800</td><td class="n">864.000</td></tr>
+              <tr class="ln hl"><td>A1.3</td><td>RC C35 footings, m&sup3;</td><td class="n">64</td><td class="n">58.500</td><td class="n">3,474.000</td></tr>
+              <tr class="ln"><td></td><td><b>Stated total</b></td><td></td><td></td><td class="n"><b>5,703.000</b></td></tr>
             </table>
             <p class="tot"><span class="ok">Total matches the lines.</span> <span class="bad">1 line to check.</span></p>
             <div class="flag">64 &times; 58.500 is 3,744.000</div>
@@ -330,6 +368,12 @@
 </div>
 
 <section id="features" class="print">
+  <svg class="elev" viewBox="0 0 440 360" fill="none" stroke="#9fb6cc" stroke-width="1.5" aria-hidden="true">
+    <path d="M40 340h360M80 340V90h280v250M80 90l140-60 140 60"/>
+    <path d="M110 120h50v40h-50zM195 120h50v40h-50zM280 120h50v40h-50zM110 190h50v40h-50zM195 190h50v40h-50zM280 190h50v40h-50zM195 270h50v70h-50zM110 270h50v40h-50zM280 270h50v40h-50z"/>
+    <path d="M40 350h360M40 345v10M400 345v10M80 350v-6M360 350v-6" stroke-dasharray="4 4"/>
+  </svg>
+
   <div class="wrap">
     <h2>Everything a quantity surveyor checks by hand, done in seconds.</h2>
     <p class="intro">Built for construction and procurement paperwork, with Gulf formats such as R.O./Bz. columns and 3-decimal rials, dinars and dirhams handled from the start.</p>
@@ -414,7 +458,7 @@
   </div>
 </section>
 
-<section class="white">
+<section class="band">
   <div class="wrap">
     <h2>Measured on drawings it had never seen.</h2>
     <p class="intro">We tested the scanned-drawing reader on 100 generated floor plans that were kept out of tuning. You can rerun the test from the open benchmark script.</p>
@@ -426,7 +470,7 @@
   </div>
 </section>
 
-<section id="pricing">
+<section id="pricing" class="dusk">
   <div class="wrap">
     <h2>Pay for the pages you read. Nothing else.</h2>
     <p class="intro">Start with {FREE_TRIAL_PAGES} free pages. After that, buy pages when you need them with PayPal or a debit or credit card. No subscription.</p>
@@ -681,6 +725,20 @@ $("buy").addEventListener("submit", async (ev) => {
   ["dragenter", "dragover"].forEach((t) => add.addEventListener(t, (e) => { e.preventDefault(); add.classList.add("over"); }));
   ["dragleave", "drop"].forEach((t) => add.addEventListener(t, () => add.classList.remove("over")));
   add.addEventListener("drop", (e) => { e.preventDefault(); take(e.dataTransfer.files); });
+})();
+
+// Benchmark figures count up once when they come into view
+(() => {
+  const nums = [...document.querySelectorAll(".figures strong")];
+  if (!nums.length || !("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const run = (el) => {
+    const end = parseInt(el.textContent, 10); if (!end) return;
+    const t0 = performance.now(), dur = 1100;
+    const tick = (t) => { const k = Math.min(1, (t - t0) / dur); el.textContent = Math.round(end * (1 - Math.pow(1 - k, 3))) + "%"; if (k < 1) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  };
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); run(e.target); } }), { threshold: .6 });
+  nums.forEach((n) => io.observe(n));
 })();
 </script>
 </body>
