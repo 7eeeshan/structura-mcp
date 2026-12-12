@@ -1,4 +1,7 @@
-"""Document intake: base64 / URL / upload -> PDF bytes, with SSRF protection and size limits."""
+"""Document intake: base64 / URL / upload -> PDF bytes, with SSRF protection and size limits.
+
+Parsing accepts pictures, Excel, Word and CSV too: ``as_pdf`` converts them (see ``src.convert``).
+Drawing tools stay PDF-only, because a takeoff needs the vectors a CAD export carries."""
 
 from __future__ import annotations
 
@@ -8,12 +11,20 @@ import binascii
 import ipaddress
 import re
 import socket
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import httpx
 
 from src.config import Settings
+from src.convert import ACCEPTED, sniff, to_pdf
 from src.errors import AgentError
+
+
+async def as_pdf(raw: bytes, filename: str | None = None, content_type: str | None = None) -> bytes:
+    """PDF bytes for any accepted file; conversion runs off the event loop."""
+    if raw.lstrip()[:5].startswith(b"%PDF"):
+        return raw
+    return await asyncio.to_thread(to_pdf, raw, filename, content_type)
 
 
 def decode_base64_pdf(data: str, settings: Settings) -> bytes:
@@ -52,7 +63,8 @@ async def _assert_public_host(host: str, settings: Settings) -> None:
                              "Upload the file directly (pdf_base64 or multipart) instead of an internal URL.")
 
 
-async def fetch_pdf(url: str, settings: Settings, client: httpx.AsyncClient | None = None) -> bytes:
+async def fetch_pdf(url: str, settings: Settings, client: httpx.AsyncClient | None = None,
+                    convert: bool = False) -> bytes:
     parsed = urlparse(url.strip())
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise AgentError("invalid_url", f"'{url[:200]}' is not an absolute http(s) URL.",
@@ -87,6 +99,13 @@ async def fetch_pdf(url: str, settings: Settings, client: httpx.AsyncClient | No
         if owns:
             await client.aclose()
     data = b"".join(chunks)
+    if convert and not data.lstrip()[:5].startswith(b"%PDF"):
+        name = unquote(parsed.path.rsplit("/", 1)[-1]) or None
+        if sniff(data, name, content_type) == "unknown":
+            raise AgentError("url_not_pdf", f"The URL returned '{content_type or 'unknown'}' content, not a file we can read.",
+                             f"Link directly to the file ({ACCEPTED}), not a viewer/share page or a login redirect.",
+                             content_type=content_type)
+        return await as_pdf(data, name, content_type)
     if not data.lstrip()[:5].startswith(b"%PDF"):
         raise AgentError("url_not_pdf", f"The URL returned '{content_type or 'unknown'}' content, not a PDF.",
                          "Link directly to the .pdf file (not a viewer/share page or a login redirect).",
