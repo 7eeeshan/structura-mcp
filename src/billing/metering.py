@@ -3,7 +3,8 @@
 Billing modes (per API key, field ``plan``):
 
 * ``prepaid`` - pages are deducted atomically (Redis Lua) from ``credits:{key_id}``.
-  Top up via Stripe Checkout (``POST /v1/credits/checkout``) or an ``X-Payment-Proof``.
+  Top up via Stripe Checkout (``POST /v1/credits/checkout``), PayPal (``/v1/credits/paypal/*``,
+  see ``src/billing/paypal.py``) or an ``X-Payment-Proof``.
 * ``metered`` - postpaid. Usage is pushed as Stripe Billing Meter events
   (``event_name=STRIPE_METER_EVENT_NAME``, ``payload.value=pages``) by ``StripeReporter``.
 
@@ -333,6 +334,21 @@ class BillingService:
                                 "unused value stays attached to that proof."},
             ],
         }
+        from src.billing.paypal import paypal_config  # local import: paypal imports this module
+
+        if paypal_config(self.settings) is not None:
+            paypal_option = {
+                "type": "paypal_topup", "method": "POST", "url": f"{base}/v1/credits/paypal/order",
+                "body": {"pages": max(pages or 0, 100)},
+                "then": f"Open approve_url and pay with PayPal or a debit/credit card, then POST "
+                        f"{base}/v1/credits/paypal/capture with {{\"order_id\": \"...\"}}.",
+                "description": "PayPal checkout (PayPal balance or card) that adds page credits to your API key.",
+            }
+            # Put PayPal first when Stripe can't take the payment on this server.
+            if self.gateway.enabled:
+                out["payment_options"].append(paypal_option)
+            else:
+                out["payment_options"].insert(0, paypal_option)
         if pages is not None:
             out["pages_required"] = pages
             out["amount_due_usd"] = round(pages * price, 2)

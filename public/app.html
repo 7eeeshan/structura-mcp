@@ -69,6 +69,19 @@
     <div id="msg" class="msg muted">Each page read uses one page from your balance. The same file again within 24 hours is free.</div>
   </div>
 
+  <div id="buy" class="panel" style="display:none">
+    <h2>Buy pages</h2>
+    <p class="muted">Pay with PayPal or a debit/credit card (no PayPal account needed). The pages go onto the access key above.</p>
+    <div class="row">
+      <label style="flex:0 1 200px">Pages
+        <input id="buypages" type="number" min="10" step="10" value="100">
+      </label>
+      <div id="buytotal" class="muted" style="padding-bottom:10px"></div>
+    </div>
+    <div id="paypal-buttons" style="margin-top:12px;max-width:420px"></div>
+    <div id="buymsg" class="msg muted"></div>
+  </div>
+
   <div id="compare" class="panel" style="display:none">
     <h2>Compare supplier quotes</h2>
     <p class="muted">Lines up the quotes you just read and marks the cheapest unit price on each line.</p>
@@ -329,6 +342,76 @@ $("cmp").onclick = async () => {
     </tbody></table></div>`;
   $("cmpcsv").style.display = "";
 };
+
+// -- Buy pages with PayPal (PayPal balance or card) ------------------------------------------
+let paypalCfg = null, paypalLoaded = false;
+function buyMsg(text, cls) { const m = $("buymsg"); m.textContent = text; m.className = "msg " + (cls || "muted"); }
+function buyPages() { return parseInt($("buypages").value, 10) || 0; }
+function showTotal() {
+  if (!paypalCfg) return;
+  const n = buyPages();
+  $("buytotal").textContent = n >= paypalCfg.min_pages ? `Total: US$${(Math.round(n * paypalCfg.price_per_page_usd * 100) / 100).toFixed(2)}` : `At least ${paypalCfg.min_pages} pages.`;
+}
+async function keyPost(path, body) {
+  const key = keyInput.value.trim();
+  if (!key) throw new Error("Enter your access key first.");
+  const r = await fetch(path, { method:"POST", headers:{ "Authorization":"Bearer " + key, "content-type":"application/json" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((data.error || {}).message || `Request failed (${r.status}).`);
+  return data;
+}
+async function capturePayPal(orderId) {
+  buyMsg("Confirming your payment...");
+  const d = await keyPost("/v1/credits/paypal/capture", { order_id: orderId });
+  if (d.status === "pending") return buyMsg(d.notice || "PayPal is still checking this payment; your pages are added when it clears.", "warn");
+  buyMsg(d.status === "credited" ? `Thank you. ${d.pages_added} pages added; your balance is ${d.credit_balance_pages} pages.`
+                                 : `This payment was already added; your balance is ${d.credit_balance_pages} pages.`, "ok");
+}
+async function setupPayPal() {
+  const key = keyInput.value.trim();
+  if (!key || paypalLoaded) return;
+  try {
+    const r = await fetch("/v1/credits/paypal/config", { headers:{ "Authorization":"Bearer " + key } });
+    if (!r.ok) return;
+    paypalCfg = await r.json();
+  } catch (e) { return; }
+  if (!paypalCfg.enabled || !paypalCfg.client_id) return;
+  paypalLoaded = true;
+  $("buy").style.display = "";
+  $("buypages").min = paypalCfg.min_pages;
+  showTotal();
+  const script = document.createElement("script");
+  script.src = "https://www.paypal.com/sdk/js?client-id=" + encodeURIComponent(paypalCfg.client_id) + "&currency=USD&intent=capture";
+  script.onerror = () => buyMsg("PayPal could not be loaded. Check your connection or ad blocker and reload the page.", "err");
+  script.onload = () => {
+    window.paypal.Buttons({
+      style: { layout: "vertical", label: "pay" },
+      createOrder: async () => {
+        const n = buyPages();
+        if (n < paypalCfg.min_pages) { buyMsg(`Buy at least ${paypalCfg.min_pages} pages.`, "err"); throw new Error("too few pages"); }
+        buyMsg("");
+        try { return (await keyPost("/v1/credits/paypal/order", { pages: n })).order_id; }
+        catch (e) { buyMsg(e.message, "err"); throw e; }
+      },
+      onApprove: async (data) => { try { await capturePayPal(data.orderID); } catch (e) { buyMsg(e.message, "err"); } },
+      onCancel: () => buyMsg("Payment cancelled. Nothing was charged."),
+      onError: () => buyMsg("PayPal could not finish the payment. Nothing was added; please try again.", "err"),
+    }).render("#paypal-buttons");
+  };
+  document.head.appendChild(script);
+}
+$("buypages").addEventListener("input", showTotal);
+keyInput.addEventListener("change", setupPayPal);
+setupPayPal();
+// Back from PayPal's own page (approve_url): finish the payment here.
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (!q.get("paypal")) return;
+  history.replaceState(null, "", location.pathname);
+  $("buy").style.display = "";
+  if (q.get("paypal") === "cancel") return buyMsg("Payment cancelled. Nothing was charged.");
+  if (q.get("token")) capturePayPal(q.get("token")).catch(e => buyMsg(e.message, "err"));
+})();
 
 $("cmpcsv").onclick = async () => {
   if (!lastQuotes) return;

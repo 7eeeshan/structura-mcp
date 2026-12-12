@@ -98,7 +98,9 @@ async function post(path, body, key) {
   try { data = await r.json(); } catch (e) {}
   if (!r.ok) {
     const e = data.error || data;
-    throw new Error((e && (e.message || e.detail)) || ("Request failed (" + r.status + ")"));
+    const err = new Error((e && (e.message || e.detail)) || ("Request failed (" + r.status + ")"));
+    err.code = e && e.code;
+    throw err;
   }
   return data;
 }
@@ -123,7 +125,18 @@ $("buy").addEventListener("submit", async (ev) => {
   const btn = $("buy-btn"), msg = $("buy-msg");
   btn.disabled = true; say(msg, "Opening checkout...");
   try {
-    const d = await post("/v1/credits/checkout", { pages: parseInt($("buy-pages").value, 10) }, $("buy-key").value.trim());
+    const key = $("buy-key").value.trim(), pages = parseInt($("buy-pages").value, 10);
+    let d;
+    try {
+      d = await post("/v1/credits/checkout", { pages }, key);
+    } catch (e) {
+      if (e.code !== "use_paypal") throw e;
+      // Stripe isn't available here: pay on PayPal (PayPal balance or card); /app finishes the payment on return.
+      d = await post("/v1/credits/paypal/order", { pages }, key);
+      localStorage.setItem("structura_key", key);
+      window.location.href = d.approve_url;
+      return;
+    }
     window.location.href = d.checkout_url;
   } catch (e) { say(msg, e.message, "err"); btn.disabled = false; }
 });

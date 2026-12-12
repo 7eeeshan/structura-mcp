@@ -121,6 +121,14 @@ class CheckoutRequest(BaseModel):
     pages: int = Field(..., ge=10, le=1_000_000, description="Number of page credits to buy")
 
 
+class PayPalOrderRequest(BaseModel):
+    pages: int = Field(..., ge=10, le=100_000, description="Number of page credits to buy")
+
+
+class PayPalCaptureRequest(BaseModel):
+    order_id: str = Field(..., min_length=1, max_length=64, description="The order_id returned by /v1/credits/paypal/order")
+
+
 class SignupRequest(BaseModel):
     email: str = Field(..., description="Contact email; one free key per address")
 
@@ -479,7 +487,8 @@ def create_app(services: Services | None = None) -> FastAPI:
         client_ip = request.client.host if request.client else "unknown"
         created = await svc.billing.signup(body.email, client_ip)
         return {**created, "next": "Send 'Authorization: Bearer <api_key>' to /v1/parse or /mcp. "
-                                   "Buy more pages with POST /v1/credits/checkout."}
+                                   "Buy more pages with POST /v1/credits/checkout or "
+                                   "POST /v1/credits/paypal/order."}
 
     @app.get("/v1/usage", tags=["billing"])
     async def usage(month: str | None = None, account: Account = Depends(keyed_account),
@@ -489,9 +498,40 @@ def create_app(services: Services | None = None) -> FastAPI:
     @app.post("/v1/credits/checkout", tags=["billing"], summary="Create a Stripe Checkout link to buy page credits")
     async def credits_checkout(body: CheckoutRequest, account: Account = Depends(keyed_account),
                                svc: Services = Depends(services_dep)) -> dict[str, Any]:
-        url = await svc.billing.gateway.create_credit_checkout(account.key_id, body.pages)
+        try:
+            url = await svc.billing.gateway.create_credit_checkout(account.key_id, body.pages)
+        except BillingError as exc:
+            if exc.code != "payments_unavailable" or not svc.paypal.enabled:
+                raise
+            base = svc.settings.public_base_url.rstrip("/")
+            raise AgentError(
+                "use_paypal", "Card checkout through Stripe is not available on this server; pay with PayPal instead.",
+                f"POST {base}/v1/credits/paypal/order {{\"pages\": {body.pages}}}, open approve_url and pay with "
+                f"PayPal or a debit/credit card, then POST {base}/v1/credits/paypal/capture {{\"order_id\": \"...\"}}.",
+                status=400,
+                paypal={"config": f"{base}/v1/credits/paypal/config", "order": f"{base}/v1/credits/paypal/order",
+                        "capture": f"{base}/v1/credits/paypal/capture"},
+            ) from exc
         return {"checkout_url": url, "pages": body.pages,
                 "amount_usd": round(body.pages * svc.settings.price_per_page_usd, 2)}
+
+    @app.get("/v1/credits/paypal/config", tags=["billing"],
+             summary="PayPal checkout settings (public client id, price, minimum pages)")
+    async def paypal_config_route(account: Account = Depends(keyed_account),
+                                  svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return svc.paypal.public_config()
+
+    @app.post("/v1/credits/paypal/order", tags=["billing"],
+              summary="Create a PayPal order to buy page credits (PayPal balance or debit/credit card)")
+    async def paypal_order(body: PayPalOrderRequest, account: Account = Depends(keyed_account),
+                           svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return await svc.paypal.create_order(account.key_id, body.pages)
+
+    @app.post("/v1/credits/paypal/capture", tags=["billing"],
+              summary="Capture an approved PayPal order and add its page credits (safe to call twice)")
+    async def paypal_capture(body: PayPalCaptureRequest, account: Account = Depends(keyed_account),
+                             svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return await svc.paypal.capture(body.order_id, account.key_id)
 
     @app.get("/v1/credits/success", tags=["billing"], include_in_schema=False)
     async def credits_success(request: Request) -> Any:
@@ -515,6 +555,10 @@ def create_app(services: Services | None = None) -> FastAPI:
             raise AgentError("invalid_signature", "Stripe signature verification failed.", "", status=400) from exc
         event_dict = event.to_dict() if hasattr(event, "to_dict") else dict(event)
         return {"result": await svc.billing.handle_stripe_event(event_dict)}
+
+    @app.post("/billing/paypal/webhook", tags=["billing"], include_in_schema=False)
+    async def paypal_webhook(request: Request, svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return await svc.paypal.handle_webhook(dict(request.headers), await request.body())
 
     # -- admin -----------------------------------------------------------------------------
     def require_admin(x_admin_token: str | None = Header(None), svc: Services = Depends(services_dep)) -> None:
