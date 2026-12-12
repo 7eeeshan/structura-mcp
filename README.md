@@ -26,6 +26,13 @@ StructuraMCP is listed on [Glama](https://glama.ai/mcp/servers/7eeeshan/structur
 
 ---
 
+## Accepted files
+
+PDF, Excel (`.xlsx`), Word (`.docx`), CSV/TSV and pictures (JPEG, PNG, TIFF, GIF, BMP, WebP). Excel, Word and CSV
+files are turned into a tidy PDF table on the server (`src/convert.py`, no AI) and then read like any text PDF, so
+their output is deterministic. Pictures become a one-page image PDF and need the LLM reader. Drawing takeoff stays
+PDF only. What is kept and for how long is on `/trust`.
+
 ## How it works
 
 ```
@@ -139,6 +146,7 @@ Response (abridged):
 | `compare_supplier_quotes(quotes)` | free | Line up parsed quotes, cheapest supplier per line and overall |
 | `compare_boq_revisions(old, new)` | free | What changed between two versions of a bill: lines added, removed or changed (qty, rate, amount, unit, wording) and the change in total |
 | `check_quote_against_boq(boq, quote)` | free | Bill lines a quote leaves out, extra lines, different quantities or units, coverage, and the quote priced at bill quantities |
+| `match_po_delivery_invoice(purchase_order, invoice, delivery?)` | free | Invoice checked against the purchase order and delivery note: lines not ordered or not delivered, over-billed quantities, prices above the order, payable total and a "ready to pay" or "hold" verdict |
 
 Tool errors are raised as MCP tool errors whose text is the same structured JSON as the REST
 API (`code`, `message`, `hint`, `valid_schemas`, `did_you_mean`, `payment_options`, ...), so an
@@ -227,7 +235,7 @@ Listing copy:
 
 - **Category:** Data extraction · Construction · Procurement · Finance
 - **Tagline:** BoQs, quotes and invoices from PDF to clean JSON in one tool call.
-- **Tools:** `parse_document`, `validate_boq_schema`, `list_schemas`, `compare_supplier_quotes`, `compare_boq_revisions`, `check_quote_against_boq`
+- **Tools:** `parse_document`, `validate_boq_schema`, `list_schemas`, `compare_supplier_quotes`, `compare_boq_revisions`, `check_quote_against_boq`, `match_po_delivery_invoice`
 - **Pricing:** $0.03 per parsed page (smallest top-up 100 pages, $3); validation, comparisons and exports are free;
   repeat parses of the same document within 24h are free.
 - **Auth:** API key (Bearer) or per-request Stripe payment proof (`X-Payment-Proof`).
@@ -246,11 +254,12 @@ Listing copy:
 | `GET /.well-known/mcp.json` | – | MCP endpoint manifest |
 | `GET /healthz`, `/readyz` | – | Liveness / readiness (Redis, LLM, breaker) |
 | `GET /v1/schemas`, `/v1/schemas/{name}` | – | Schema catalog / single JSON Schema |
-| `POST /v1/parse` | key or proof | Multipart: `file`, `schema`, `output_format`, `allow_llm` |
-| `POST /v1/parse/url` | key or proof | JSON: `schema` + `pdf_url` or `pdf_base64` |
+| `POST /v1/parse` | key or proof | Multipart: `file` (PDF, JPEG/PNG/TIFF/GIF/BMP/WebP, .xlsx, .docx, .csv/.tsv), `schema`, `output_format`, `allow_llm` |
+| `POST /v1/parse/url` | key or proof | JSON: `schema` + `pdf_url` or `pdf_base64` (any accepted type), optional `file_name` |
 | `POST /v1/validate/boq` | – | Validate a BoQ document |
 | `POST /v1/compare/quotes` | – | Compare parsed quotes |
 | `POST /v1/compare/boq` | – | `{"old": boq, "new": boq}` -> lines added, removed, changed (and what changed), total before/after |
+| `POST /v1/compare/three-way` | – | `{"purchase_order": doc, "invoice": doc, "delivery": doc or null}` -> each invoice line held or OK, order lines not billed, payable total, verdict. Excel: `/v1/export/xlsx/three-way` |
 | `POST /v1/compare/quote-vs-boq` | – | `{"boq": boq, "quote": quote}` -> missing, extra, qty/unit differences, coverage %, quote priced at bill quantities |
 | `GET /v1/schemas/{name}/columns` | – | Columns you can pick for a custom table (boq, quote, invoice, spec_sheet) |
 | `POST /v1/export/custom` | – | `{"schema", "documents": [{name, document}], "columns": [{field, label}], "format": "xlsx"\|"csv"\|"json"}` -> one table, your columns in your order and names |
@@ -262,7 +271,7 @@ Listing copy:
 | `POST /v1/export/xlsx` | – | Excel workbook from a parsed document: sections, live subtotals, qty × rate checks |
 | `POST /v1/export/xlsx/compare` | – | Excel comparison of parsed quotes, one sheet per supplier |
 | `POST /v1/export/xlsx/boq-diff`, `/v1/export/xlsx/quote-vs-boq` | – | The two comparisons above as Excel workbooks |
-| `POST /v1/export/xlsx/batch` | – | `{"files": [{name, schema, document}]}` (up to 50) -> one workbook: Summary sheet + one sheet per file |
+| `POST /v1/export/xlsx/batch` | – | `{"files": [{name, schema, document}]}` (up to 500) -> one workbook: Summary sheet + one sheet per file |
 | `GET /v1/usage?month=YYYY-MM` | key | Pages, amount, cache hits, LLM pages, balance |
 | `GET /v1/usage/history?months=6` | key | Pages, free repeats and spend per month (newest first, up to 24), plus balance |
 | `GET /v1/credits/purchases` | key | Receipts: each PayPal or Stripe purchase on the key (date, pages, amount, order id), newest first |

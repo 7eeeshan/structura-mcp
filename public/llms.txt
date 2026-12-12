@@ -1,6 +1,6 @@
 # StructuraMCP
 
-> Converts messy multi-page construction and procurement PDFs - Bills of Quantities (BoQ), supplier quotes, commercial/VAT invoices and technical spec sheets - into schema-strict JSON and CSV. Deterministic table parsing first (PyMuPDF + pdfplumber), LLM fallback only for low-confidence pages. Price: ${PRICE_PER_PAGE} USD per parsed page; re-parsing the same document + schema with the same key within 24h is free.
+> Converts messy multi-page construction and procurement PDFs - Bills of Quantities (BoQ), supplier quotes, commercial/VAT invoices and technical spec sheets, plus purchase orders and delivery notes - into schema-strict JSON and CSV. Accepts PDF, Excel (.xlsx), Word (.docx), CSV/TSV and pictures (JPEG, PNG, TIFF, GIF, BMP, WebP); Excel, Word and CSV are converted and read without AI, pictures need the LLM reader. Deterministic table parsing first (PyMuPDF + pdfplumber), LLM fallback only for low-confidence pages. Price: ${PRICE_PER_PAGE} USD per parsed page; re-parsing the same document + schema with the same key within 24h is free.
 
 Base URL: {BASE_URL}
 
@@ -13,7 +13,7 @@ Base URL: {BASE_URL}
 
 ## MCP tools
 
-- parse_document(schema, pdf_url | pdf_base64, output_format=json|csv|both, allow_llm=true): extract a PDF into a schema. Returns `document`, optional `csv`, `confidence` (0-1), `confidence_breakdown`, `needs_review`, `method` (deterministic | hybrid | llm), `warnings`, `billing`.
+- parse_document(schema, pdf_url | pdf_base64, file_name?, output_format=json|csv|both, allow_llm=true): extract a PDF, picture, Excel, Word or CSV file into a schema (file_name helps detect the type of base64 input). Read purchase orders and delivery notes with schema=quote. Returns `document`, optional `csv`, `confidence` (0-1), `confidence_breakdown`, `needs_review`, `method` (deterministic | hybrid | llm), `warnings`, `billing`.
 - validate_boq_schema(document): free. Strict-schema validation plus qty x rate = amount and totals reconciliation for a BoQ.
 - list_schemas(include_json_schema=false): free. Schema names, versions, CSV columns, JSON Schemas.
 - compare_supplier_quotes(quotes): free. Item-by-item comparison of parsed `quote` documents, cheapest supplier per line.
@@ -26,13 +26,15 @@ Base URL: {BASE_URL}
 - POST /v1/parse/url  (JSON: {"schema": "boq", "pdf_url": "https://..."} or {"schema": "invoice", "pdf_base64": "..."})
 - GET  /v1/schemas, GET /v1/schemas/{name}
 - POST /v1/validate/boq, POST /v1/compare/quotes  (free)
+- match_po_delivery_invoice(purchase_order, invoice, delivery?): check an invoice against the order and delivery note before paying. Flags lines not on the order, not delivered, billed above ordered or delivered qty, priced above the order, different unit; lists order lines not billed; returns payable total and verdict "ready to pay" | "hold". Free.
+- POST /v1/compare/three-way {"purchase_order": doc, "invoice": doc, "delivery": doc|null}; Excel: POST /v1/export/xlsx/three-way  (free)
 - POST /v1/compare/boq {"old": boq, "new": boq}, POST /v1/compare/quote-vs-boq {"boq": boq, "quote": quote}; Excel: POST /v1/export/xlsx/boq-diff, POST /v1/export/xlsx/quote-vs-boq  (free)
 - GET /v1/schemas/{name}/columns; POST /v1/export/custom {"schema": "boq", "documents": [{"name", "document"}], "columns": [{"field": "item_code", "label": "Item"}], "format": "xlsx"|"csv"|"json"} -> one table with your columns  (free)
 - POST /v1/takeoff (multipart file, optional scale like 1:100, optional pages like 1,3-4) -> rooms, areas, lengths, symbol counts, tags from a CAD drawing PDF; billed per page. POST /v1/export/xlsx/takeoff with that result -> Excel (free)
 - Scanned drawings (image-only PDFs) are read too, on the server with OpenCV and Tesseract (no paid AI): the scan is straightened, walls and rooms found, room names, written areas, tags and the scale read. Each page says method "scan" and each room has a confidence 0-1.
 - POST /v1/takeoff/overlay (same fields) -> the drawing PDF with the takeoff drawn on it as editable markups (rooms shaded and labelled, counted symbols circled, legend). Free after a takeoff of the same file within 24h
 - POST /v1/takeoff/markups (same fields) -> markups already on the drawing from Bluebeam/Acrobat (counts, lengths, areas, by subject and colour, using each markup's calibration). Billed per page. POST /v1/export/xlsx/markups -> Excel (free)
-- POST /v1/export/xlsx {schema, document} -> Excel workbook with live totals; POST /v1/export/xlsx/compare [quotes] -> comparison workbook; POST /v1/export/xlsx/batch {files: [{name, schema, document}]} -> one workbook for up to 50 documents  (free)
+- POST /v1/export/xlsx {schema, document} -> Excel workbook with live totals; POST /v1/export/xlsx/compare [quotes] -> comparison workbook; POST /v1/export/xlsx/batch {files: [{name, schema, document}]} -> one workbook for up to 500 documents  (free)
 - POST /v1/keys {"email": "..."}  (free API key with trial pages)
 - GET  /v1/usage, GET /v1/usage/history?months=6, GET /v1/credits/purchases (receipts), POST /v1/credits/checkout {"pages": 500}  (Stripe card checkout)
 - PayPal top-up (PayPal balance or debit/credit card): POST /v1/credits/paypal/order {"pages": 500} -> {order_id, approve_url} (smallest order 100 pages; fewer is rounded up to 100); open approve_url and pay; then POST /v1/credits/paypal/capture {"order_id": "..."} -> {status, pages_added, credit_balance_pages}. Capturing twice never adds pages twice. GET /v1/credits/paypal/config shows whether PayPal is on.
@@ -78,3 +80,6 @@ All errors are JSON: {"error": {"code", "message", "hint", "retryable", ...}}. F
 - confidence >= 0.8: arithmetic and totals reconcile; safe to use.
 - needs_review = true: check `warnings` and `confidence_breakdown` (header_coverage, row_quality, arithmetic, totals, completeness).
 - Numbers are JSON numbers; dates are ISO-8601; `page` is 1-based.
+
+## Data handling
+- Uploaded files are read in memory and not saved. Results are cached up to 30 days by file SHA-256. Keys and emails are stored as hashes. Details: {BASE_URL}/trust

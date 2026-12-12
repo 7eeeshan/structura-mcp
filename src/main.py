@@ -34,7 +34,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from src.billing.metering import Account, BillingError
 from src.config import get_settings
-from src.documents import check_size, decode_base64_pdf, fetch_pdf
+from src.documents import as_pdf, check_size, decode_base64_pdf, fetch_pdf
 from src.errors import AgentError, from_exception, payload
 from src.extractors.deterministic import ExtractionError, open_pdf
 from src.extractors.pipeline import PIPELINE_VERSION
@@ -105,8 +105,9 @@ def services_dep() -> Services:
 # ---------------------------------------------------------------------------
 class ParseByReference(BaseModel):
     schema_name: str = Field(..., alias="schema", description="boq | invoice | quote | spec_sheet")
-    pdf_url: str | None = Field(None, description="Public http(s) URL of the PDF")
-    pdf_base64: str | None = Field(None, description="Base64-encoded PDF bytes")
+    pdf_url: str | None = Field(None, description="Public http(s) URL of the file (PDF, picture, Excel, Word or CSV)")
+    pdf_base64: str | None = Field(None, description="Base64-encoded file bytes (PDF, picture, Excel, Word or CSV)")
+    file_name: str | None = Field(None, max_length=200, description="Optional file name, e.g. prices.csv, to help tell CSV from text")
     output_format: Literal["json", "csv", "both"] = "json"
     allow_llm: bool = True
 
@@ -129,7 +130,7 @@ class BatchFile(BaseModel):
 
 
 class BatchExportRequest(BaseModel):
-    files: list[BatchFile] = Field(..., min_length=1, max_length=50)
+    files: list[BatchFile] = Field(..., min_length=1, max_length=500)
 
 
 class BoqDiffRequest(BaseModel):
@@ -140,6 +141,13 @@ class BoqDiffRequest(BaseModel):
 class QuoteCheckRequest(BaseModel):
     boq: dict[str, Any] = Field(..., description="The 'boq' document from /v1/parse")
     quote: dict[str, Any] = Field(..., description="The supplier's 'quote' document from /v1/parse")
+
+
+class ThreeWayRequest(BaseModel):
+    purchase_order: dict[str, Any] = Field(..., description="The order, read with schema=quote (items with qty and price)")
+    invoice: dict[str, Any] = Field(..., description="The supplier's invoice, read with schema=invoice")
+    delivery: dict[str, Any] | None = Field(None, description="Optional delivery note or goods received note, read with "
+                                                         "schema=quote. Leave it out for a two-way check.")
 
 
 class CustomColumn(BaseModel):
@@ -154,7 +162,7 @@ class CustomDocument(BaseModel):
 
 class CustomExportRequest(BaseModel):
     schema_name: str = Field(..., alias="schema", description="boq | invoice | quote | spec_sheet")
-    documents: list[CustomDocument] = Field(..., min_length=1, max_length=50)
+    documents: list[CustomDocument] = Field(..., min_length=1, max_length=500)
     columns: list[CustomColumn] = Field(..., min_length=1, max_length=40)
     format: Literal["csv", "xlsx", "json"] = "xlsx"
 
@@ -302,6 +310,11 @@ def create_app(services: Services | None = None) -> FastAPI:
         # Browser upload page for contractors and QS teams: PDF in, table and Excel CSV out.
         return HTMLResponse(_render_public("app.html"))
 
+    @app.get("/trust", response_class=HTMLResponse, include_in_schema=False)
+    async def trust_page() -> HTMLResponse:
+        # What happens to an uploaded file: what is kept, for how long, and who sees it.
+        return HTMLResponse(_render_public("trust.html"))
+
     @app.get("/llms.txt", response_class=PlainTextResponse, tags=["discovery"])
     async def llms_txt() -> str:
         return _render_public("llms.txt")
@@ -366,9 +379,9 @@ def create_app(services: Services | None = None) -> FastAPI:
             })
         return JSONResponse(result)
 
-    @app.post("/v1/parse", tags=["parse"], summary="Parse an uploaded PDF (multipart)")
+    @app.post("/v1/parse", tags=["parse"], summary="Parse an uploaded PDF, picture, Excel, Word or CSV file (multipart)")
     async def parse_upload(
-        file: UploadFile = File(..., description="The PDF file"),
+        file: UploadFile = File(..., description="The file: PDF, JPEG/PNG/TIFF picture, Excel .xlsx, Word .docx or CSV"),
         schema_name: str = Form(..., alias="schema", description="boq | invoice | quote | spec_sheet"),
         output_format: Literal["json", "csv", "both"] = Form("json"),
         allow_llm: bool = Form(True),
@@ -377,6 +390,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     ) -> Response:
         data = await file.read()
         check_size(data, svc.settings)
+        data = await as_pdf(data, file.filename, file.content_type)
         result = await run_parse(svc, data, schema_name, account, output_format, allow_llm)
         return _respond(result, output_format)
 
@@ -433,7 +447,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     @app.post("/v1/preview/page", tags=["parse"], response_class=Response,
               summary="A picture of one PDF page, for showing where read values came from (free, needs a key)")
     async def preview_page(
-        file: UploadFile = File(..., description="The same PDF that was read"),
+        file: UploadFile = File(..., description="The same file that was read"),
         page: int = Form(1, ge=1, description="Page number, from 1"),
         width: int = Form(900, ge=200, le=1600, description="Picture width in pixels"),
         account: Account = Depends(current_account),
@@ -441,10 +455,11 @@ def create_app(services: Services | None = None) -> FastAPI:
     ) -> Response:
         data = await file.read()
         check_size(data, svc.settings)
+        data = await as_pdf(data, file.filename, file.content_type)
         png = await asyncio.to_thread(_render_page, data, page, width)
         return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=600"})
 
-    @app.post("/v1/parse/url", tags=["parse"], summary="Parse a PDF given by URL or base64 (JSON body)")
+    @app.post("/v1/parse/url", tags=["parse"], summary="Parse a file given by URL or base64 (JSON body)")
     async def parse_reference(
         body: ParseByReference,
         account: Account = Depends(current_account),
@@ -459,7 +474,10 @@ def create_app(services: Services | None = None) -> FastAPI:
 
             raise AgentError("unsupported_schema", f"Unknown schema '{body.schema_name}'.",
                              "GET /v1/schemas and use one of valid_schemas.", **schema_suggestion(body.schema_name))
-        data = await fetch_pdf(body.pdf_url, svc.settings) if body.pdf_url else decode_base64_pdf(body.pdf_base64 or "", svc.settings)
+        if body.pdf_url:
+            data = await fetch_pdf(body.pdf_url, svc.settings, convert=True)
+        else:
+            data = await as_pdf(decode_base64_pdf(body.pdf_base64 or "", svc.settings), body.file_name)
         result = await run_parse(svc, data, body.schema_name, account, body.output_format, body.allow_llm)
         return _respond(result, body.output_format)
 
@@ -586,6 +604,24 @@ def create_app(services: Services | None = None) -> FastAPI:
 
         return Response(quote_check_to_xlsx(_quote_check(body)), media_type=xlsx_type,
                         headers={"Content-Disposition": 'attachment; filename="quote-check.xlsx"'})
+
+    def _three_way(body: ThreeWayRequest) -> dict[str, Any]:
+        from src.compare import three_way_match
+
+        return three_way_match(body.purchase_order, body.invoice, body.delivery)
+
+    @app.post("/v1/compare/three-way", tags=["validate"],
+              summary="Check an invoice against the purchase order and delivery note (free)")
+    async def three_way_route(body: ThreeWayRequest) -> dict[str, Any]:
+        return _three_way(body)
+
+    @app.post("/v1/export/xlsx/three-way", tags=["export"], summary="Excel of an invoice checked against order and delivery (free)",
+              response_class=Response, responses={200: {"content": {xlsx_type: {}}}})
+    async def export_three_way(body: ThreeWayRequest) -> Response:
+        from src.exports.xlsx_export import three_way_to_xlsx
+
+        return Response(three_way_to_xlsx(_three_way(body)), media_type=xlsx_type,
+                        headers={"Content-Disposition": 'attachment; filename="invoice-check.xlsx"'})
 
     def _spec_or_error(name: str) -> Any:
         spec = resolve_schema(name)

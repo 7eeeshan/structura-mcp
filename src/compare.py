@@ -189,3 +189,160 @@ def quote_against_boq(boq: BillOfQuantities, quote: SupplierQuote) -> dict[str, 
                     "quote_total": _num(quote_total), "quote_priced_at_bill_qty": round(covered, 3)},
         "rows": rows,
     }
+
+
+# ---------------------------------------------------------------------------
+# Purchase order, delivery note and invoice (three-way match)
+# ---------------------------------------------------------------------------
+class _Line:
+    """One line of any parsed document (quote, invoice or bill), reduced to what a match needs."""
+
+    __slots__ = ("item_code", "description", "unit", "qty", "price", "amount")
+
+    def __init__(self, raw: dict[str, Any]) -> None:
+        self.item_code = raw.get("item_code")
+        self.description = raw.get("description") or ""
+        self.unit = raw.get("unit")
+        self.qty = _dec(raw.get("qty"))
+        self.price = _dec(raw.get("unit_price", raw.get("rate")))
+        self.amount = _dec(raw.get("amount", raw.get("net_amount")))
+        if self.price is None and self.amount is not None and self.qty:
+            self.price = self.amount / self.qty
+
+    def view(self) -> dict[str, Any]:
+        return {"item_code": self.item_code, "description": self.description, "unit": self.unit,
+                "qty": _num(self.qty), "unit_price": _num(self.price), "amount": _num(self.amount)}
+
+
+def _dec(v: Any) -> Decimal | None:
+    if v is None or v == "":
+        return None
+    try:
+        return Decimal(str(v))
+    except ArithmeticError:
+        return None
+
+
+def _lines(doc: dict[str, Any]) -> list[_Line]:
+    items = doc.get("items") if isinstance(doc.get("items"), list) else doc.get("line_items")
+    return [_Line(i) for i in (items or []) if isinstance(i, dict) and (i.get("description") or i.get("item_code"))]
+
+
+def _doc_total(doc: dict[str, Any], lines: list[_Line]) -> Decimal | None:
+    for key in ("subtotal", "computed_subtotal"):
+        if _dec(doc.get(key)) is not None:
+            return _dec(doc.get(key))
+    amounts = [ln.amount if ln.amount is not None else (ln.qty * ln.price if ln.qty is not None and ln.price is not None
+               else None) for ln in lines]
+    return _sum(amounts) if any(a is not None for a in amounts) else None
+
+
+def _more(a: Decimal | None, b: Decimal | None) -> bool:
+    """True when a is clearly above b (beyond the rounding tolerance)."""
+    return a is not None and b is not None and a > b and not _same(a, b)
+
+
+def _party(doc: dict[str, Any]) -> str | None:
+    for key in ("supplier", "seller"):
+        party = doc.get(key)
+        if isinstance(party, dict) and party.get("name"):
+            return party["name"]
+    return None
+
+
+def three_way_match(order: dict[str, Any], invoice: dict[str, Any], delivery: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Check a supplier invoice against the purchase order and, when given, the delivery note.
+
+    Every invoice line is matched to the order line and the delivery line it bills for. A line is
+    held when it is not on the order, was not delivered, bills more than was ordered or delivered,
+    charges a higher price than the order, or uses a different unit. ``payable`` prices each line at
+    the lower of the invoice and order price, for no more than was ordered and delivered.
+    """
+    po, inv = _lines(order), _lines(invoice)
+    dn = _lines(delivery) if delivery is not None else None
+    po_pairs, inv_not_ordered, po_not_billed = _pair(inv, po)
+    by_inv_po = {id(i): p for i, p in po_pairs}
+    by_inv_dn: dict[int, _Line] = {}
+    dn_not_billed: list[_Line] = []
+    if dn is not None:
+        dn_pairs, _, dn_not_billed = _pair(inv, dn)
+        by_inv_dn = {id(i): d for i, d in dn_pairs}
+
+    rows: list[dict[str, Any]] = []
+    payable_total = Decimal(0)
+    counts = {"not_on_order": 0, "not_delivered": 0, "over_ordered": 0, "over_delivered": 0, "price_above_order": 0,
+              "unit_differs": 0}
+    for line in inv:
+        p, d = by_inv_po.get(id(line)), by_inv_dn.get(id(line))
+        problems: list[str] = []
+        if p is None:
+            problems.append("not on the order")
+            counts["not_on_order"] += 1
+        if dn is not None and d is None:
+            problems.append("not delivered")
+            counts["not_delivered"] += 1
+        if p is not None and _more(line.qty, p.qty):
+            problems.append("billed more than ordered")
+            counts["over_ordered"] += 1
+        if d is not None and _more(line.qty, d.qty):
+            problems.append("billed more than delivered")
+            counts["over_delivered"] += 1
+        if p is not None and _more(line.price, p.price):
+            problems.append("price above the order")
+            counts["price_above_order"] += 1
+        units = {_unit(x.unit) for x in (line, p, d) if x is not None and x.unit}
+        if len(units) > 1:
+            problems.append("different unit")
+            counts["unit_differs"] += 1
+        billed = line.amount if line.amount is not None else (
+            line.qty * line.price if line.qty is not None and line.price is not None else None)
+        payable: Decimal | None = None
+        if p is not None and (dn is None or d is not None):
+            limits = [q for q in (line.qty, p.qty, d.qty if d is not None else None) if q is not None]
+            prices = [x for x in (line.price, p.price) if x is not None]
+            if limits and prices:
+                payable = min(limits) * min(prices)
+        elif p is None or (dn is not None and d is None):
+            payable = Decimal(0)
+        if payable is not None:
+            payable_total += payable
+        rows.append({"status": "hold" if problems else "ok", "problems": problems, "invoice": line.view(),
+                     "order": p.view() if p is not None else None,
+                     "delivery": d.view() if d is not None else None,
+                     "billed": _num(billed), "payable": _num(payable),
+                     "difference": _num(billed - payable) if billed is not None and payable is not None else None})
+    for p in po_not_billed:
+        delivered = None
+        if dn is not None:
+            delivered = next((d for d in dn_not_billed if _code(d.item_code) and _code(d.item_code) == _code(p.item_code))
+                             or (d for d in dn_not_billed if _words(d.description) == _words(p.description)), None)
+            if delivered is not None:
+                dn_not_billed.remove(delivered)
+        rows.append({"status": "not billed", "problems": ["delivered, not billed yet"] if delivered else ["not billed yet"],
+                     "invoice": None, "order": p.view(), "delivery": delivered.view() if delivered else None,
+                     "billed": None, "payable": None, "difference": None})
+    for d in dn_not_billed:
+        rows.append({"status": "not billed", "problems": ["delivered but not on the order"], "invoice": None,
+                     "order": None, "delivery": d.view(), "billed": None, "payable": None, "difference": None})
+    order_rank = {"hold": 0, "ok": 1, "not billed": 2}
+    rows.sort(key=lambda r: order_rank[r["status"]])
+
+    invoice_total = _doc_total(invoice, inv)
+    held = sum(1 for r in rows if r["status"] == "hold")
+    currencies = {c for c in (order.get("currency"), invoice.get("currency"),
+                              (delivery or {}).get("currency")) if c}
+    return {
+        "supplier": _party(invoice) or _party(order),
+        "invoice_number": invoice.get("invoice_number"),
+        "order_number": invoice.get("purchase_order") or order.get("quote_number") or order.get("reference"),
+        "currency": invoice.get("currency") or order.get("currency"),
+        "currency_mismatch": len(currencies) > 1,
+        "three_way": dn is not None,
+        "verdict": "ready to pay" if held == 0 and inv else "hold",
+        "summary": {"invoice_lines": len(inv), "order_lines": len(po), "delivery_lines": len(dn) if dn is not None else None,
+                    "lines_ok": sum(1 for r in rows if r["status"] == "ok"), "lines_on_hold": held,
+                    "order_lines_not_billed": len(po_not_billed), **counts,
+                    "invoice_total": _num(invoice_total), "payable_total": float(payable_total),
+                    "difference": _num(invoice_total - payable_total) if invoice_total is not None else None},
+        "rows": rows,
+    }

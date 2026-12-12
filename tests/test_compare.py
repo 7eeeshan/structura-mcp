@@ -122,3 +122,67 @@ def test_compare_and_custom_endpoints_are_free(services) -> None:
         assert client.post("/v1/export/custom", json={**body, "format": "json"}).json()["columns"] == ["Item", "Amount"]
         unknown = client.post("/v1/export/custom", json={**body, "columns": [{"field": "nope"}]})
         assert unknown.status_code in (400, 422) and "nope" in unknown.text
+
+
+# -- Purchase order, delivery note and invoice ----------------------------------------------
+PO = {"currency": "OMR", "quote_number": "PO-77", "supplier": {"name": "Al Noor"}, "items": [
+    {"item_code": "A1", "description": "Cement OPC 50kg", "unit": "bag", "qty": 100, "unit_price": 5},
+    {"item_code": "B2", "description": "Steel rebar 12mm", "unit": "ton", "qty": 2, "unit_price": 700},
+    {"description": "Washed sand", "unit": "m3", "qty": 10, "unit_price": 20}]}
+DN = {"items": [{"item_code": "A1", "description": "Cement OPC 50kg", "unit": "bag", "qty": 90},
+                {"item_code": "B2", "description": "Steel rebar 12mm", "unit": "ton", "qty": 2}]}
+INV = {"currency": "OMR", "invoice_number": "INV-9", "subtotal": 1990, "line_items": [
+    {"item_code": "A1", "description": "Cement OPC 50kg", "unit": "bag", "qty": 100, "unit_price": 5, "amount": 500},
+    {"item_code": "B2", "description": "Steel rebar 12mm", "unit": "ton", "qty": 2, "unit_price": 720, "amount": 1440},
+    {"description": "Transport charge", "qty": 1, "unit_price": 50, "amount": 50}]}
+
+
+def test_three_way_match_holds_each_kind_of_problem() -> None:
+    from src.compare import three_way_match
+
+    r = three_way_match(PO, INV, DN)
+    s = r["summary"]
+    assert r["verdict"] == "hold" and r["three_way"] and r["supplier"] == "Al Noor"
+    assert (s["over_delivered"], s["price_above_order"], s["not_on_order"], s["not_delivered"]) == (1, 1, 1, 1)
+    assert s["order_lines_not_billed"] == 1
+    assert s["invoice_total"] == 1990 and s["payable_total"] == 1850 and s["difference"] == 140
+    by_code = {(row["invoice"] or {}).get("item_code"): row for row in r["rows"] if row["invoice"]}
+    assert by_code["A1"]["problems"] == ["billed more than delivered"] and by_code["A1"]["payable"] == 450
+    assert by_code["B2"]["problems"] == ["price above the order"] and by_code["B2"]["payable"] == 1400
+
+
+def test_two_way_match_passes_a_clean_invoice() -> None:
+    from src.compare import three_way_match
+
+    clean = {"line_items": [{"item_code": "A1", "description": "Cement OPC 50kg", "unit": "bag", "qty": 100,
+                             "unit_price": 5, "amount": 500}]}
+    r = three_way_match(PO, clean)
+    assert r["verdict"] == "ready to pay" and not r["three_way"]
+    assert r["summary"]["payable_total"] == 500 and r["summary"]["order_lines_not_billed"] == 2
+    assert three_way_match(PO, {"items": []})["verdict"] == "hold"  # nothing to pay against
+
+
+def test_three_way_endpoints_mcp_and_excel(services) -> None:
+    from src.exports.xlsx_export import three_way_to_xlsx
+    from src.main import create_app
+
+    with TestClient(create_app(services)) as client:
+        r = client.post("/v1/compare/three-way", json={"purchase_order": PO, "invoice": INV, "delivery": DN})
+        assert r.status_code == 200, r.text and r.json()["verdict"] == "hold"
+        x = client.post("/v1/export/xlsx/three-way", json={"purchase_order": PO, "invoice": INV})
+        assert x.status_code == 200 and x.headers["content-type"] == XLSX and x.content[:2] == b"PK"
+        assert client.post("/v1/compare/three-way", json={"invoice": INV}).status_code == 422
+    from src.compare import three_way_match
+
+    assert three_way_to_xlsx(three_way_match(PO, INV, DN))[:2] == b"PK"
+
+
+def test_batch_export_takes_500_documents(services) -> None:
+    from src.main import create_app
+
+    doc = bill(REV_A).model_dump(mode="json")
+    files = [{"name": f"bill-{i}.pdf", "schema": "boq", "document": doc} for i in range(500)]
+    with TestClient(create_app(services)) as client:
+        r = client.post("/v1/export/xlsx/batch", json={"files": files})
+        assert r.status_code == 200, r.text[:300]
+        assert client.post("/v1/export/xlsx/batch", json={"files": files + files[:1]}).status_code == 422

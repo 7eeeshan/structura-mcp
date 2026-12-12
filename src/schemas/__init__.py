@@ -53,6 +53,8 @@ SCHEMA_ALIASES = {
     "bill_of_quantities": "boq", "bq": "boq", "boqs": "boq",
     "commercial_invoice": "invoice", "tax_invoice": "invoice", "vat_invoice": "invoice",
     "supplier_quote": "quote", "quotation": "quote", "rfq": "quote",
+    "purchase_order": "quote", "po": "quote", "delivery_note": "quote", "delivery_order": "quote", "grn": "quote",
+    "goods_received_note": "quote",
     "spec": "spec_sheet", "datasheet": "spec_sheet", "data_sheet": "spec_sheet", "specsheet": "spec_sheet",
 }
 

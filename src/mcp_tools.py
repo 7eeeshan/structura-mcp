@@ -30,7 +30,9 @@ StructuraMCP converts messy multi-page PDFs (construction Bills of Quantities, s
 quotes, commercial invoices, technical spec sheets) into schema-strict JSON and CSV.
 
 Workflow: call list_schemas once, then parse_document with schema=<name> and either
-pdf_url (public https link to the PDF) or pdf_base64. Check `confidence` and
+pdf_url (public https link to the file) or pdf_base64. Besides PDFs it reads pictures (JPEG, PNG,
+TIFF), Excel .xlsx, Word .docx and CSV. Purchase orders and delivery notes read with schema=quote;
+match_po_delivery_invoice then checks an invoice against its order and delivery. Check `confidence` and
 `needs_review`; values below ~0.8 deserve a human glance. Use validate_boq_schema to
 check arithmetic (qty x rate = amount) and totals of a BoQ you produced or edited.
 Billing: $0.03 per parsed page; re-parsing the same document+schema within 24h is free.
@@ -60,22 +62,26 @@ def _credentials() -> tuple[str | None, str | None]:
 
 
 @mcp.tool(
-    annotations={"title": "Parse PDF to structured JSON/CSV", "readOnlyHint": True, "openWorldHint": True},
+    annotations={"title": "Parse a document to structured JSON/CSV", "readOnlyHint": True, "openWorldHint": True},
     tags={"extraction", "billing:per-page"},
 )
 async def parse_document(
     schema: Annotated[str, Field(description="Target schema: boq, invoice, quote or spec_sheet (see list_schemas)")],
-    pdf_url: Annotated[str | None, Field(description="Public http(s) URL that returns the PDF bytes")] = None,
-    pdf_base64: Annotated[str | None, Field(description="The PDF file, base64-encoded (data: URI prefix allowed)")] = None,
+    pdf_url: Annotated[str | None, Field(description="Public http(s) URL of the file: PDF, picture, .xlsx, .docx or CSV")] = None,
+    pdf_base64: Annotated[str | None, Field(description="The file, base64-encoded (data: URI prefix allowed)")] = None,
     output_format: Annotated[Literal["json", "csv", "both"], Field(description="json, csv or both")] = "json",
     allow_llm: Annotated[bool, Field(description="Allow the LLM fallback for low-confidence pages")] = True,
+    file_name: Annotated[str | None, Field(description="Optional file name such as prices.csv")] = None,
 ) -> dict[str, Any]:
-    """Extract line items and header fields from a PDF into the chosen schema.
+    """Extract line items and header fields from a document into the chosen schema.
+
+    Accepts PDFs, pictures (JPEG, PNG, TIFF, WebP), Excel .xlsx, Word .docx and CSV/TSV.
+    Pictures and scans need the AI reader to be switched on by the server owner.
 
     Returns document (schema-strict JSON), csv (optional), confidence 0-1 with a
     breakdown, method (deterministic | hybrid | llm), warnings and billing info.
     """
-    from src.documents import decode_base64_pdf, fetch_pdf
+    from src.documents import as_pdf, decode_base64_pdf, fetch_pdf
 
     services = get_services()
     try:
@@ -92,7 +98,10 @@ async def parse_document(
                              "Call list_schemas and use one of valid_schemas.", **schema_suggestion(schema))
         api_key, proof = _credentials()
         account = await services.billing.resolve_account(api_key, proof)
-        pdf = await fetch_pdf(pdf_url, services.settings) if pdf_url else decode_base64_pdf(pdf_base64 or "", services.settings)
+        if pdf_url:
+            pdf = await fetch_pdf(pdf_url, services.settings, convert=True)
+        else:
+            pdf = await as_pdf(decode_base64_pdf(pdf_base64 or "", services.settings), file_name)
         return await run_parse(services, pdf, schema, account, output_format, allow_llm)
     except Exception as exc:
         raise _tool_error(exc) from exc
@@ -266,6 +275,28 @@ async def check_quote_against_boq(
     return quote_against_boq(_boq(boq, "bill"), q)
 
 
+@mcp.tool(annotations={"title": "Match purchase order, delivery note and invoice", "readOnlyHint": True,
+                       "idempotentHint": True})
+async def match_po_delivery_invoice(
+    purchase_order: Annotated[dict[str, Any], Field(description="The order, from parse_document(schema='quote')")],
+    invoice: Annotated[dict[str, Any], Field(description="The supplier's invoice, from parse_document(schema='invoice')")],
+    delivery: Annotated[dict[str, Any] | None, Field(description="Optional delivery note or goods received note, from "
+                                                               "parse_document(schema='quote'). Leave out for a two-way check.")] = None,
+) -> dict[str, Any]:
+    """Check a supplier invoice against the purchase order and, if given, the delivery note before paying it.
+    Flags invoice lines not on the order, not delivered, billed above the ordered or delivered quantity, priced
+    above the order, or in a different unit; lists order lines not billed yet; and gives the payable amount
+    (lower price, no more than ordered and delivered) with a verdict of 'ready to pay' or 'hold'. Free."""
+    from src.compare import three_way_match
+
+    for name, doc in (("purchase_order", purchase_order), ("invoice", invoice), ("delivery", delivery)):
+        if doc is not None and not isinstance(doc, dict):
+            raise _tool_error(AgentError("invalid_request", f"'{name}' must be a document object.",
+                                         "Pass the 'document' object returned by parse_document."))
+    return three_way_match(purchase_order, invoice, delivery)
+
+
 TOOL_NAMES = ["parse_document", "takeoff_drawing", "read_drawing_markups", "validate_boq_schema", "list_schemas",
-              "compare_supplier_quotes", "compare_boq_revisions", "check_quote_against_boq"]
+              "compare_supplier_quotes", "compare_boq_revisions", "check_quote_against_boq",
+              "match_po_delivery_invoice"]
 assert set(SCHEMAS) >= {"boq", "invoice", "quote"}

@@ -537,8 +537,8 @@
       <form class="add" id="add" aria-label="Add files to read">
         <div class="add-row">
           <button class="btn mark" type="button" id="add-btn">Add files</button>
-          <p>or <b>drop PDFs here</b>. Up to 50 at a time, then download one Excel workbook.</p>
-          <input id="add-files" type="file" accept="application/pdf,.pdf" multiple hidden>
+          <p>or <b>drop files here</b>: PDF, Excel, Word, CSV or pictures. Up to 500 at a time, then download one Excel workbook.</p>
+          <input id="add-files" type="file" accept="application/pdf,.pdf,image/*,.png,.jpg,.jpeg,.tif,.tiff,.gif,.bmp,.webp,.xlsx,.docx,.csv,.tsv,text/csv" multiple hidden>
         </div>
         <fieldset class="types">
           <legend>What are they?</legend>
@@ -621,7 +621,8 @@
           <li><b>Bills of Quantities</b><span>Item codes, sections, units, quantities, rates and amounts.</span></li>
           <li><b>Quotes and invoices</b><span>Supplier, line items, tax, totals and lead times.</span></li>
           <li><b>Spec sheets</b><span>Product properties as clean name and value pairs.</span></li>
-          <li><b>Up to 50 files at once</b><span>One problem file doesn't stop the rest.</span></li>
+          <li><b>PDF, Excel, Word, CSV and pictures</b><span class="new">New</span><span>Excel, Word and CSV files read without AI. Photos and scans use the AI reader.</span></li>
+          <li><b>Up to 500 files at once</b><span>One problem file doesn't stop the rest.</span></li>
         </ul>
       </div>
       <div class="job">
@@ -637,6 +638,7 @@
         <ul>
           <li><b>Bill revisions</b><span class="new">New</span><span>Lines added, removed or changed between Rev A and Rev B, and the money effect.</span></li>
           <li><b>Quote against the bill</b><span class="new">New</span><span>Bill lines a supplier left out, extra lines, and different quantities or units.</span></li>
+          <li><b>Order, delivery note and invoice</b><span class="new">New</span><span>Before you pay: lines not ordered, not delivered, over-billed or priced above the order, and the amount payable.</span></li>
           <li><b>Quotes side by side</b><span>The cheapest rate on each line, across suppliers.</span></li>
         </ul>
       </div>
@@ -718,11 +720,12 @@
       <tr><td>Stated totals checked against the lines</td><td class="ok">Built in</td><td>You write it</td></tr>
       <tr><td>What changed between two bill revisions</td><td class="ok">Free</td><td>Not offered</td></tr>
       <tr><td>Supplier quote checked against the bill</td><td class="ok">Free</td><td>Not offered</td></tr>
+      <tr><td>Invoice matched to purchase order and delivery note</td><td class="ok">Free</td><td>You build it</td></tr>
       <tr><td>Supplier quotes compared side by side</td><td class="ok">Free</td><td>Not offered</td></tr>
       <tr><td>Your own columns, order and names in Excel or CSV</td><td class="ok">Free</td><td>You map the fields</td></tr>
       <tr><td>3-decimal currencies (OMR, BHD, KWD) and R.O./Bz. columns</td><td class="ok">Built in</td><td>Often misread</td></tr>
       <tr><td>Measured takeoff from drawings and markups</td><td class="ok">Built in</td><td>Not offered</td></tr>
-      <tr><td>Up to 50 PDFs in one Excel workbook with a summary sheet</td><td class="ok">Free</td><td>You merge the files</td></tr>
+      <tr><td>Up to 500 files in one Excel workbook with a summary sheet</td><td class="ok">Free</td><td>You merge the files</td></tr>
       <tr><td>Pages left, monthly use and spend in the app</td><td class="ok">Built in</td><td>Often only in a billing console</td></tr>
       <tr><td>MCP server for Claude, Cursor and VS Code</td><td class="ok">Included</td><td>Sometimes</td></tr>
     </table>
@@ -781,7 +784,7 @@
     <h2>Start in a minute.</h2>
     <ol class="steps">
       <li><b>Get a free key</b> with your email. Save it with Copy or Download, because it is shown only once.</li>
-      <li><b>Read your PDFs</b> in the <a href="/app">app</a>, or call the API or MCP server with your key.</li>
+      <li><b>Read your files</b> in the <a href="/app">app</a>, or call the API or MCP server with your key.</li>
       <li><b>Compare and download</b> revisions, quotes and your own columns as Excel, CSV or JSON.</li>
     </ol>
     <div class="split">
@@ -826,13 +829,15 @@
 <section id="faq">
   <div class="wrap">
     <h2>Questions</h2>
-    <details><summary>Which documents can it read?</summary><p>Bills of Quantities, supplier quotations, invoices and tax invoices, technical data sheets, CAD and scanned floor plans for takeoff, and Bluebeam or Acrobat markups.</p></details>
+    <details><summary>Which documents can it read?</summary><p>Bills of Quantities, supplier quotations, purchase orders, delivery notes, invoices and tax invoices, technical data sheets, CAD and scanned floor plans for takeoff, and Bluebeam or Acrobat markups.</p></details>
+    <details><summary>Which file types can I send?</summary><p>PDF, Excel (.xlsx), Word (.docx), CSV and TSV, and pictures (JPEG, PNG, TIFF, GIF, BMP, WebP). Excel, Word and CSV files are read directly, without AI. Photos and scans need the AI reader. Drawing takeoff works on PDF drawings.</p></details>
+    <details><summary>Can it match an invoice to the purchase order and delivery note?</summary><p>Yes. Read the order and the delivery note as supplier quotations and the invoice as an invoice, then check them together. You see lines that were not ordered or not delivered, lines billed for more than was ordered or delivered, prices above the order, and the amount that is payable. It is free.</p></details>
     <details><summary>What do I pay for?</summary><p>Each page read uses one page from your balance. Reading the same file again within 24 hours is free. Checks, comparisons and Excel downloads are always free.</p></details>
     <details><summary>Why is the smallest order {MIN_PAGES} pages?</summary><p>Card fees make very small payments costly, so the smallest order is {MIN_PAGES} pages for ${MIN_ORDER_USD}. If you ask for fewer, your order is rounded up to {MIN_PAGES} pages and all of them go onto your key.</p></details>
     <details><summary>How does the bill revision compare work?</summary><p>Read both versions of the bill, then compare them. Lines are matched by item code, or by their wording when there is no code. You see each line that was added, removed or changed, what changed, and the change in the total.</p></details>
     <details><summary>Can it check a supplier's quote against our bill?</summary><p>Yes. It lists the bill lines the quote leaves out, lines the supplier added, and lines where the quantity or unit differs. It also prices the quote at your bill quantities, so offers can be compared fairly.</p></details>
     <details><summary>Can I choose my own columns?</summary><p>Yes. Pick the fields you want, put them in your order and give them your own names. You get one table for many documents, as Excel or CSV.</p></details>
-    <details><summary>Can I read many files at once?</summary><p>Yes. Drop up to 50 PDFs in the app. If one file has a problem, the others still get read, and you can download them all in one Excel workbook with a summary sheet.</p></details>
+    <details><summary>Can I read many files at once?</summary><p>Yes. Drop up to 500 files in the app. If one file has a problem, the others still get read, and you can download them all in one Excel workbook with a summary sheet.</p></details>
     <details><summary>How do I see how many pages I have left?</summary><p>The app shows your pages left, the pages used and money spent this month, and the last six months. The API has the same at /v1/usage and /v1/usage/history.</p></details>
     <details><summary>Can my AI agent use it?</summary><p>Yes. Add the MCP server to Claude, Cursor, VS Code or any MCP client, with your key in the Authorization header. Comparing revisions and checking quotes are tools the agent can call.</p></details>
     <details><summary>How do I pay?</summary><p>With PayPal, using your PayPal balance or a debit or credit card on PayPal's checkout. Your pages are added as soon as the payment completes.</p></details>
@@ -842,7 +847,7 @@
 
 <footer>
   <div class="wrap">
-    <span>StructuraMCP is open source under AGPL-3.0.</span>
+    <span>StructuraMCP is open source under AGPL-3.0. <a href="/trust">How we handle your files</a></span>
     <span>For agents and developers: <a href="/llms.txt">llms.txt</a>, <a href="/docs">API docs</a>, <a href="/openapi.json">OpenAPI</a>, <a href="/.well-known/mcp.json">MCP manifest</a></span>
   </div>
 </footer>
@@ -970,10 +975,10 @@ $("buy").addEventListener("submit", async (ev) => {
   }
 })();
 
-// Add files: keep the chosen PDFs in this browser and open the app with them ready to read.
+// Add files: keep the chosen files in this browser and open the app with them ready to read.
 (() => {
   const add = $("add"), pick = $("add-files"), msg = $("add-msg");
-  const isPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+  const isPdf = (f) => f.type === "application/pdf" || /\.(pdf|png|jpe?g|tiff?|gif|bmp|webp|xlsx|docx|csv|tsv)$/i.test(f.name);
   function store(files, schema) {
     return new Promise((resolve, reject) => {
       const open = indexedDB.open("structura", 1);
@@ -988,10 +993,10 @@ $("buy").addEventListener("submit", async (ev) => {
     });
   }
   async function take(list) {
-    const pdfs = [...list].filter(isPdf).slice(0, 50);
-    if (!pdfs.length) { msg.textContent = "Only PDF files can be read. Choose one or more PDFs."; return; }
+    const pdfs = [...list].filter(isPdf).slice(0, 500);
+    if (!pdfs.length) { msg.textContent = "These files can't be read. Choose PDF, Excel, Word, CSV or picture files."; return; }
     const schema = (add.querySelector("input[name=doctype]:checked") || {}).value || "boq";
-    msg.textContent = "Opening the app with " + pdfs.length + " PDF" + (pdfs.length === 1 ? "" : "s") + "...";
+    msg.textContent = "Opening the app with " + pdfs.length + " file" + (pdfs.length === 1 ? "" : "s") + "...";
     try { await store(pdfs, schema); location.href = "/app#from-home"; }
     catch (e) { msg.textContent = "Your browser didn't let us pass the files on. Open the app and add them there."; }
   }

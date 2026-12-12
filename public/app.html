@@ -160,10 +160,10 @@
 <body>
 <header class="top"><div class="in">
   <a class="brand" href="/"><b></b>StructuraMCP</a>
-  <nav aria-label="App sections"><a href="#account">Account</a><a href="#tools">Compare and columns</a><a href="/#pricing">Pricing</a><a href="/docs">API docs</a></nav>
+  <nav aria-label="App sections"><a href="#account">Account</a><a href="#tools">Compare and columns</a><a href="/#pricing">Pricing</a><a href="/trust">Your files</a><a href="/docs">API docs</a></nav>
 </div></header>
 <main>
-  <h1>Read, check and compare construction PDFs</h1>
+  <h1>Read, check and compare construction documents</h1>
   <p class="muted">Upload a Bill of Quantities, supplier quotes, invoices or drawings. Every line comes back as a table with qty &times; rate and total checks, ready for Excel. Then compare bill revisions, check quotes against the bill, or build a table with your own columns. Works with R.O./Bz. columns and 3-decimal amounts.</p>
 
   <div class="panel main">
@@ -184,12 +184,12 @@
       <label id="scalewrap" style="display:none">Drawing scale (optional)
         <input id="scale" type="text" placeholder="read from the sheet, or e.g. 1:100">
       </label>
-      <label>PDF files (one or more)
-        <input id="files" type="file" accept="application/pdf,.pdf" multiple>
+      <label>Files (one or more)
+        <input id="files" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/tiff,image/gif,image/bmp,image/webp,.png,.jpg,.jpeg,.tif,.tiff,.gif,.bmp,.webp,.xlsx,.docx,.csv,.tsv,text/csv" multiple>
       </label>
-      <button id="go">Read PDFs</button>
+      <button id="go">Read files</button>
     </div>
-    <div id="drop" tabindex="0">Drop PDFs here, or click to choose. Read up to 50 at once and download them all as one Excel workbook.</div>
+    <div id="drop" tabindex="0">Drop files here, or click to choose: PDF, Excel, Word, CSV or pictures. Read up to 500 at once and download them all as one Excel workbook.</div>
     <div id="msg" class="msg muted">Each page read uses one page from your balance. The same file again within 24 hours is free.</div>
     <ul id="queue"></ul>
   </div>
@@ -258,6 +258,7 @@
     <div class="tabbar" role="tablist">
       <button type="button" role="tab" aria-selected="true" data-tool="rev">Bill revisions<span class="new">New</span></button>
       <button type="button" role="tab" aria-selected="false" data-tool="qvb">Quote against bill<span class="new">New</span></button>
+      <button type="button" role="tab" aria-selected="false" data-tool="three">Order, delivery, invoice<span class="new">New</span></button>
       <button type="button" role="tab" aria-selected="false" data-tool="cols">Your own columns<span class="new">New</span></button>
     </div>
     <div data-pane="rev">
@@ -279,6 +280,17 @@
         <button id="qvb-xlsx" type="button" class="ghost">Download Excel</button>
       </div>
       <div id="qvb-out"></div>
+    </div>
+    <div data-pane="three" hidden>
+      <p class="muted">Before you pay a supplier, pick the purchase order, the delivery note (optional) and the invoice. Read orders and delivery notes as a supplier quotation. You see lines not ordered, not delivered, over-billed or priced above the order, and how much is payable.</p>
+      <div class="row">
+        <label>Purchase order<select id="three-po"></select></label>
+        <label>Delivery note<select id="three-dn"></select></label>
+        <label>Invoice<select id="three-inv"></select></label>
+        <button id="three-go" type="button">Check the invoice</button>
+        <button id="three-xlsx" type="button" class="ghost">Download Excel</button>
+      </div>
+      <div id="three-out"></div>
     </div>
     <div data-pane="cols" hidden>
       <p class="muted">Tick the columns you want, rename them if you like, and download one table for all documents of that type. Columns appear in the order you tick them.</p>
@@ -371,7 +383,9 @@ async function downloadXlsx(url, payload, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-function baseName(name) { return name.replace(/\.pdf$/i, ""); }
+function baseName(name) { return name.replace(/\.(pdf|png|jpe?g|tiff?|gif|bmp|webp|xlsx|docx|csv|tsv)$/i, ""); }
+const OK_FILE = /\.(pdf|png|jpe?g|tiff?|gif|bmp|webp|xlsx|docx|csv|tsv)$/i;
+const PICTURE = /\.(png|jpe?g|tiff?|gif|bmp|webp)$/i;
 
 function failure(r, data) {
   const e = data.error || data;
@@ -518,7 +532,7 @@ async function render(entry) {
         return `<td class="${NUMERIC.has(c) ? "num" : ""}${f ? " flag" : ""}"${f ? ` title="${esc(f.reason)}"` : ""}>${esc(fmt(i[c]))}</td>`;
       }).join("")}</tr>`;
     }).join("")}</tbody></table></div>
-    ${canShow ? `<aside class="source" aria-live="polite"><p data-k="cap" class="muted">Click a line, or pick it and press Enter, to see where it came from in the PDF.</p>
+    ${canShow ? `<aside class="source" aria-live="polite"><p data-k="cap" class="muted">Click a line, or pick it and press Enter, to see where it came from in the file.</p>
       <div class="pagebox" hidden><img data-k="img" alt=""><div class="hl row"></div><div class="hl cell"></div></div>
       <ul class="reasons" data-k="why"></ul></aside>` : ""}
     </div>`;
@@ -621,18 +635,23 @@ function queueLine(text, cls) {
 
 $("go").onclick = async () => {
   const key = keyInput.value.trim();
-  const files = [...$("files").files];
+  const files = [...$("files").files].slice(0, 500);
   const schema = $("schema").value;
   if (!key) return setMsg("Enter your access key first.", "err");
-  if (!files.length) return setMsg("Choose at least one PDF.", "err");
+  if (!files.length) return setMsg("Choose at least one file.", "err");
+  const drawing = schema === "takeoff" || schema === "markups";
+  if (drawing && files.some(f => !(f.type === "application/pdf" || /\.pdf$/i.test(f.name))))
+    return setMsg("Drawing takeoff and markups need PDF drawings.", "err");
   localStorage.setItem("structura_key", key);
   $("go").disabled = true;
   $("queue").innerHTML = "";
   const lines = files.map(f => queueLine("Waiting: " + f.name));
-  let done = 0, failed = 0, stopped = false;
-  for (const [i, file] of files.entries()) {
-    if (stopped) { lines[i].textContent = "Not read: " + file.name; continue; }
-    setMsg(`Reading ${file.name} (${i + 1} of ${files.length})...`);
+  let done = 0, failed = 0, stopped = false, next = 0;
+  // Read three files at a time (drawings one at a time); each result shows as soon as it is ready.
+  const readOneFile = async (i) => {
+    const file = files[i];
+    if (stopped) { lines[i].textContent = "Not read: " + file.name; return; }
+    setMsg(`Reading ${done + failed + 1} of ${files.length}...`);
     lines[i].textContent = "Reading: " + file.name; lines[i].className = "";
     try {
       if (schema === "takeoff") {
@@ -658,7 +677,9 @@ $("go").onclick = async () => {
         $("buy").scrollIntoView({ behavior: "smooth" });
       }
     }
-  }
+  };
+  const worker = async () => { while (next < files.length) await readOneFile(next++); };
+  await Promise.all(Array.from({ length: drawing ? 1 : Math.min(3, files.length) }, worker));
   const skipped = files.length - done - failed;
   setMsg(`Done: ${done} of ${files.length} file${files.length === 1 ? "" : "s"} read`
          + (failed ? `, ${failed} with a problem (see the list below)` : "")
@@ -679,16 +700,20 @@ $("go").onclick = async () => {
   ["dragleave", "drop"].forEach(t => drop.addEventListener(t, () => drop.classList.remove("over")));
   drop.addEventListener("drop", (ev) => {
     ev.preventDefault();
-    const pdfs = [...ev.dataTransfer.files].filter(f => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
-    if (!pdfs.length) return setMsg("Only PDF files can be read.", "err");
-    const dt = new DataTransfer(); pdfs.forEach(f => dt.items.add(f));
+    const ok = [...ev.dataTransfer.files].filter(f => f.type === "application/pdf" || OK_FILE.test(f.name));
+    if (!ok.length) return setMsg("These files can't be read. Use PDF, Excel (.xlsx), Word (.docx), CSV or a picture.", "err");
+    const dt = new DataTransfer(); ok.slice(0, 500).forEach(f => dt.items.add(f));
     $("files").files = dt.files;
-    setMsg(`${pdfs.length} PDF${pdfs.length === 1 ? "" : "s"} ready. Press Read PDFs.`);
+    readyMsg();
   });
-  $("files").addEventListener("change", () => {
-    const n = $("files").files.length;
-    if (n) setMsg(`${n} PDF${n === 1 ? "" : "s"} ready. Press Read PDFs.`);
-  });
+  $("files").addEventListener("change", readyMsg);
+  function readyMsg() {
+    const list = [...$("files").files], n = list.length;
+    if (!n) return;
+    const pics = list.filter(f => PICTURE.test(f.name)).length;
+    setMsg(`${n} file${n === 1 ? "" : "s"} ready. Press Read files.` + (n > 500 ? " Only the first 500 are read." : "")
+           + (pics ? " Pictures and scans are read by the AI reader, which may not be on yet." : ""));
+  }
 })();
 
 // -- Files added on the home page -------------------------------------------------------------
@@ -709,8 +734,8 @@ $("go").onclick = async () => {
       if ([...$("schema").options].some(o => o.value === h.schema)) {
         $("schema").value = h.schema; $("schema").dispatchEvent(new Event("change"));
       }
-      const n = h.files.length, ready = `${n} PDF${n === 1 ? "" : "s"} from the home page ${n === 1 ? "is" : "are"} ready.`;
-      setMsg(keyInput.value.trim() ? `${ready} Press Read PDFs.` : `${ready} Enter your access key, or get a free one below, then press Read PDFs.`);
+      const n = h.files.length, ready = `${n} file${n === 1 ? "" : "s"} from the home page ${n === 1 ? "is" : "are"} ready.`;
+      setMsg(keyInput.value.trim() ? `${ready} Press Read files.` : `${ready} Enter your access key, or get a free one below, then press Read files.`);
       $("drop").scrollIntoView({ block: "center" });
     };
   };
@@ -769,7 +794,7 @@ loadAccount();
 
 // -- All documents in one workbook ----------------------------------------------------------
 $("batchxlsx").onclick = async () => {
-  const files = parsed.slice(-50).map(p => ({ name: p.name, schema: p.schema, document: p.result.document }));
+  const files = parsed.slice(-500).map(p => ({ name: p.name, schema: p.schema, document: p.result.document }));
   if (!files.length) return;
   $("batchxlsx").disabled = true;
   $("batchmsg").textContent = "Making the workbook..."; $("batchmsg").className = "msg muted";
@@ -891,6 +916,12 @@ function refreshTools() {
   $("tools").style.display = types.length ? "" : "none";
   fillSelect("rev-old", boqs, 0); fillSelect("rev-new", boqs, boqs.length - 1);
   fillSelect("qvb-boq", boqs, 0); fillSelect("qvb-quote", quotes, 0);
+  const lined = parsed.map((p, i) => ({ ...p, i })).filter(p => p.schema === "quote" || p.schema === "invoice" || p.schema === "boq");
+  const invoices = docsOf("invoice");
+  fillSelect("three-po", lined, 0); fillSelect("three-inv", invoices.length ? invoices : lined, (invoices.length ? invoices : lined).length - 1);
+  const dn = $("three-dn"), keepDn = dn.value;
+  dn.innerHTML = '<option value="">None (two-way check)</option>' + lined.map(p => `<option value="${p.i}">${esc(p.name)}</option>`).join("");
+  if ([...dn.options].some(o => o.value === keepDn)) dn.value = keepDn;
   const sel = $("cols-schema"), keep = sel.value;
   sel.innerHTML = types.map(t => `<option value="${t}">${SCHEMA_NAMES[t]} (${docsOf(t).length})</option>`).join("");
   if (types.includes(keep)) sel.value = keep;
@@ -957,6 +988,33 @@ $("qvb-xlsx").onclick = async () => {
   catch (e) { $("qvb-out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 };
 
+function threeBody() {
+  if ($("three-po").value === "" || $("three-inv").value === "") throw new Error("Read a purchase order and an invoice first.");
+  if ($("three-po").value === $("three-inv").value) throw new Error("Pick a different document for the order and the invoice.");
+  const doc = (id) => parsed[+$(id).value].result.document;
+  return { purchase_order: doc("three-po"), invoice: doc("three-inv"), delivery: $("three-dn").value === "" ? null : doc("three-dn") };
+}
+$("three-go").onclick = async () => {
+  try {
+    const d = await postJSON("/v1/compare/three-way", threeBody()), s = d.summary, cur = d.currency ? " " + d.currency : "";
+    const hold = d.verdict !== "ready to pay";
+    $("three-out").innerHTML = `${d.currency_mismatch ? '<div class="warn">The documents are in different currencies.</div>' : ""}
+      <div class="chips"><span class="chip ${hold ? "err" : "ok"}">${hold ? "Hold: " + s.lines_on_hold + " line" + (s.lines_on_hold === 1 ? "" : "s") + " to check" : "Ready to pay"}</span>
+      <span class="chip">Invoice ${n3(s.invoice_total)}${esc(cur)}</span><span class="chip">Payable ${n3(s.payable_total)}${esc(cur)}</span>
+      <span class="chip warn">Difference ${signed(s.difference)}</span><span class="chip">${s.order_lines_not_billed} order line${s.order_lines_not_billed === 1 ? "" : "s"} not billed yet</span></div>
+      <div class="tablewrap"><table><thead><tr><th>Status</th><th>Item</th><th>Description</th><th>Why</th><th class="num">Ordered</th>${d.three_way ? '<th class="num">Delivered</th>' : ""}<th class="num">Billed</th><th class="num">Order price</th><th class="num">Billed price</th><th class="num">Payable</th></tr></thead><tbody>
+      ${d.rows.map(r => { const l = r.invoice || r.order || r.delivery; return `<tr class="${r.status === "hold" ? "bad" : r.status === "not billed" ? "removed" : ""}">
+        <td>${esc(r.status)}</td><td>${esc(l.item_code || "")}</td><td>${esc(l.description)}</td><td>${esc(r.problems.join(", "))}</td>
+        <td class="num">${n3(r.order && r.order.qty)}</td>${d.three_way ? `<td class="num">${n3(r.delivery && r.delivery.qty)}</td>` : ""}<td class="num">${n3(r.invoice && r.invoice.qty)}</td>
+        <td class="num">${n3(r.order && r.order.unit_price)}</td><td class="num">${n3(r.invoice && r.invoice.unit_price)}</td><td class="num">${n3(r.payable)}</td></tr>`; }).join("")}
+      </tbody></table></div>`;
+  } catch (e) { $("three-out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+};
+$("three-xlsx").onclick = async () => {
+  try { await downloadXlsx("/v1/export/xlsx/three-way", threeBody(), "invoice-check.xlsx"); }
+  catch (e) { $("three-out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+};
+
 let colOrder = [];
 async function loadColumns() {
   const schema = $("cols-schema").value;
@@ -978,7 +1036,7 @@ async function exportCustom(format) {
   const schema = $("cols-schema").value;
   if (!colOrder.length) { $("cols-out").textContent = "Tick at least one column."; $("cols-out").className = "msg err"; return; }
   const label = (f) => { const el = [...$("cols-list").querySelectorAll("input[type=text]")].find(x => x.dataset.labelFor === f); return el ? el.value.trim() : ""; };
-  const body = { schema, format, documents: docsOf(schema).slice(-50).map(p => ({ name: p.name, document: p.result.document })),
+  const body = { schema, format, documents: docsOf(schema).slice(-500).map(p => ({ name: p.name, document: p.result.document })),
                  columns: colOrder.map(f => ({ field: f, label: label(f) || null })) };
   try {
     const r = await fetch("/v1/export/custom", { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify(body) });

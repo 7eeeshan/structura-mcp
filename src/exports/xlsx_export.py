@@ -551,6 +551,45 @@ def quote_check_to_xlsx(result: dict[str, Any]) -> bytes:
     return build_xlsx([summary, lines])
 
 
+def three_way_to_xlsx(result: dict[str, Any]) -> bytes:
+    """Invoice checked against the purchase order (and delivery note): a summary, then every line, holds first."""
+    sm = result["summary"]
+    taken: set[str] = set()
+    kind = "order and delivery note" if result.get("three_way") else "order"
+    summary = _summary_sheet(f"Invoice checked against the {kind}", [
+        ("Verdict", "Ready to pay" if result.get("verdict") == "ready to pay" else "Hold"),
+        ("Supplier", result.get("supplier")), ("Invoice number", result.get("invoice_number")),
+        ("Order number", result.get("order_number")), ("Currency", result.get("currency")),
+        ("Currencies differ", "Yes" if result.get("currency_mismatch") else None),
+        ("Invoice lines", sm["invoice_lines"]), ("Lines that match", sm["lines_ok"]),
+        ("Lines on hold", sm["lines_on_hold"]), ("Order lines not billed yet", sm["order_lines_not_billed"]),
+        ("Not on the order", sm["not_on_order"]), ("Not delivered", sm["not_delivered"] if result.get("three_way") else None),
+        ("Billed more than ordered", sm["over_ordered"]),
+        ("Billed more than delivered", sm["over_delivered"] if result.get("three_way") else None),
+        ("Price above the order", sm["price_above_order"]), ("Different unit", sm["unit_differs"]),
+        ("Invoice total", sm["invoice_total"]), ("Payable as ordered and delivered", sm["payable_total"]),
+        ("Difference", sm["difference"])], taken)
+    label = {"hold": "Hold", "ok": "OK", "not billed": "Not billed"}
+    rows = [{"status": label.get(r["status"], r["status"]), "problems": ", ".join(r["problems"]),
+             "item": _side(r, "invoice", "item_code") or _side(r, "order", "item_code") or _side(r, "delivery", "item_code"),
+             "description": _side(r, "invoice", "description") or _side(r, "order", "description")
+             or _side(r, "delivery", "description"),
+             "qty_order": _side(r, "order", "qty"), "qty_delivered": _side(r, "delivery", "qty"),
+             "qty_billed": _side(r, "invoice", "qty"), "price_order": _side(r, "order", "unit_price"),
+             "price_billed": _side(r, "invoice", "unit_price"), "billed": r["billed"], "payable": r["payable"],
+             "difference": r["difference"], "_flag": r["status"] != "ok"} for r in result["rows"]]
+    cols = [("status", "Status", 11), ("problems", "Why", 30), ("item", "Item", 10), ("description", "Description", 44),
+            ("qty_order", "Qty ordered", 12)]
+    if result.get("three_way"):
+        cols.append(("qty_delivered", "Qty delivered", 13))
+    cols += [("qty_billed", "Qty billed", 12), ("price_order", "Order price", 12), ("price_billed", "Billed price", 12),
+             ("billed", "Billed", 14), ("payable", "Payable", 14), ("difference", "Difference", 14)]
+    lines = _table("Lines", taken, "Every line, holds first", cols, rows, total_cols=("billed", "payable", "difference"),
+                   note="Yellow lines need a look before you pay. Payable uses the lower price, for no more than "
+                        "was ordered and delivered.")
+    return build_xlsx([summary, lines])
+
+
 def custom_to_xlsx(title: str, headers: list[str], rows: list[list[Any]]) -> bytes:
     s = Sheet("Data", widths={i: max(10, min(50, len(h) + 4)) for i, h in enumerate(headers)})
     s.add(Cell(title, TITLE))
