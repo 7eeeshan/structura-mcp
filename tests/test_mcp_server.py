@@ -401,6 +401,8 @@ def test_stripe_webhooks(client):
                                        "metadata": {"structura_key_id": checkout_key["key_id"], "structura_pages": "250"}}}})
     assert result["result"] == "credited 250 pages"
     assert client.get("/v1/usage", headers=bearer(checkout_key)).json()["credit_balance_pages"] == 250
+    receipt = client.get("/v1/credits/purchases", headers=bearer(checkout_key)).json()["purchases"][0]
+    assert receipt["provider"] == "stripe" and receipt["pages"] == 250
 
     bad = client.post("/billing/stripe/webhook", content=b"{}", headers={"Stripe-Signature": "t=1,v1=00"})
     assert bad.status_code == 400 and bad.json()["error"]["code"] == "invalid_signature"

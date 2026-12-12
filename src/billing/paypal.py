@@ -30,7 +30,7 @@ import httpx
 from redis.asyncio import Redis
 
 from src.billing.guardrails import PREFIX
-from src.billing.metering import BillingError
+from src.billing.metering import BillingError, record_purchase
 from src.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -242,6 +242,7 @@ class PayPalService:
         record_key = f"{PREFIX}paypal:order:{order_id}"
         await self.redis.hset(record_key, mapping={"status": "credited", "capture_id": str(capture.get("id") or "")})
         await self.redis.expire(record_key, CREDITED_TTL_S)
+        await record_purchase(self.redis, key_id, "paypal", order_id, pages, record["amount"], record["currency"])
         logger.info("PAYPAL_CAPTURED order=%s capture=%s %s %s pages=%s via %s", order_id, capture.get("id"),
                     record["currency"], record["amount"], pages, via)
         return {"status": "credited", "order_id": order_id, "pages_added": pages, "credit_balance_pages": new_balance}

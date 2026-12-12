@@ -84,6 +84,19 @@ class Forbidden(BillingError):
     status_code = 403
 
 
+PURCHASES_KEPT = 200
+
+
+async def record_purchase(redis: Any, key_id: str, provider: str, order_id: str, pages: int, amount: str,
+                          currency: str) -> None:
+    """Keeps a receipt line for each credited payment (newest first, last 200)."""
+    line = json.dumps({"at": datetime.now(UTC).isoformat(timespec="seconds"), "provider": provider,
+                       "order_id": order_id, "pages": pages, "amount": amount, "currency": currency})
+    key = f"{PREFIX}purchases:{key_id}"
+    await redis.lpush(key, line)
+    await redis.ltrim(key, 0, PURCHASES_KEPT - 1)
+
+
 @dataclass
 class Account:
     key_id: str
@@ -447,6 +460,17 @@ class BillingService:
                 "credit_balance_pages": await self.balance(account) if account.plan != "metered" else None,
                 "price_per_page_usd": self.settings.price_per_page_usd}
 
+    # -- Receipts --------------------------------------------------------------------------
+    async def record_purchase(self, key_id: str, provider: str, order_id: str, pages: int, amount: str,
+                              currency: str) -> None:
+        await record_purchase(self.redis, key_id, provider, order_id, pages, amount, currency)
+
+    async def purchases(self, account: Account) -> dict[str, Any]:
+        raw = await self.redis.lrange(f"{PREFIX}purchases:{account.key_id}", 0, PURCHASES_KEPT - 1)
+        rows = [json.loads(r.decode() if isinstance(r, bytes) else r) for r in raw]
+        return {"purchases": rows,
+                "credit_balance_pages": await self.balance(account) if account.plan != "metered" else None}
+
     # -- Stripe webhooks ---------------------------------------------------------------
     async def handle_stripe_event(self, event: dict[str, Any]) -> str:
         etype = event.get("type", "")
@@ -459,6 +483,10 @@ class BillingService:
             kid, pages = meta.get("structura_key_id"), int(meta.get("structura_pages") or 0)
             if kid and pages and obj.get("payment_status") == "paid":
                 await self.add_credits(kid, pages)
+                total = obj.get("amount_total")
+                await self.record_purchase(kid, "stripe", str(obj.get("id") or event_id), pages,
+                                           f"{total / 100:.2f}" if isinstance(total, int) else "",
+                                           str(obj.get("currency") or "usd").upper())
                 return f"credited {pages} pages"
             return "ignored"
         customer = obj.get("customer")

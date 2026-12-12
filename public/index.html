@@ -413,6 +413,11 @@ function calc() {
 $("buy-pages").addEventListener("input", calc);
 calc();
 
+// Show code examples with the address this page was opened on.
+document.querySelectorAll("pre[data-pane] code").forEach((c) => {
+  if (location.origin.startsWith("http")) c.textContent = c.textContent.split("{BASE_URL}").join(location.origin);
+});
+
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
   document.querySelectorAll("pre[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.tab; });

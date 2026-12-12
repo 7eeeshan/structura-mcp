@@ -647,6 +647,11 @@ def create_app(services: Services | None = None) -> FastAPI:
                             svc: Services = Depends(services_dep)) -> dict[str, Any]:
         return await svc.billing.usage_history(account, months)
 
+    @app.get("/v1/credits/purchases", tags=["billing"], summary="Receipts: every page purchase on this key")
+    async def credit_purchases(account: Account = Depends(keyed_account),
+                               svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return await svc.billing.purchases(account)
+
     @app.post("/v1/credits/checkout", tags=["billing"], summary="Create a Stripe Checkout link to buy page credits")
     async def credits_checkout(body: CheckoutRequest, account: Account = Depends(keyed_account),
                                svc: Services = Depends(services_dep)) -> dict[str, Any]:

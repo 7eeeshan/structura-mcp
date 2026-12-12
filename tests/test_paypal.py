@@ -189,6 +189,11 @@ def test_order_then_capture_credits_once(client, paypal):
     assert webhook(client, paypal.capture_event(order["order_id"])).json() == {"result": "already_credited"}
     assert balance(client, key) == 505
     assert paypal.token_calls == 1  # OAuth token is cached
+    receipts = client.get("/v1/credits/purchases", headers=key["headers"]).json()
+    assert len(receipts["purchases"]) == 1  # one receipt, even after the repeat capture and webhook
+    assert {k: receipts["purchases"][0][k] for k in ("provider", "order_id", "pages", "amount", "currency")} == {
+        "provider": "paypal", "order_id": order["order_id"], "pages": 500, "amount": "40.00", "currency": "USD"}
+    assert receipts["credit_balance_pages"] == 505
 
 
 def test_capture_by_another_key_is_404(client):

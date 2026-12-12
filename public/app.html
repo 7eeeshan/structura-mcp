@@ -115,7 +115,7 @@
       <div><span class="stat" id="acct-spent">-</span><span class="muted">spent this month</span></div>
       <div><span class="stat" id="acct-free">-</span><span class="muted">free repeat reads this month</span></div>
     </div>
-    <div class="actions"><button id="acct-refresh" class="ghost" type="button">Refresh</button><button id="acct-history" class="ghost" type="button">Show the last 6 months</button></div>
+    <div class="actions"><button id="acct-refresh" class="ghost" type="button">Refresh</button><button id="acct-history" class="ghost" type="button">Show the last 6 months</button><button id="acct-receipts" class="ghost" type="button">Show purchases and receipts</button></div>
     <div id="acct-table"></div>
   </div>
 
@@ -536,6 +536,27 @@ $("acct-history").onclick = async () => {
   $("acct-table").innerHTML = `<div class="tablewrap"><table><thead><tr><th>Month</th><th class="num">Reads</th><th class="num">Pages used</th><th class="num">Free repeats</th><th class="num">Spent</th></tr></thead><tbody>
     ${h.months.map(m => `<tr><td>${esc(m.month)}</td><td class="num">${esc(m.requests)}</td><td class="num">${esc(m.pages_billed)}</td><td class="num">${esc(m.free_repeats)}</td><td class="num">${esc(money(m.amount_usd))}</td></tr>`).join("")}
     </tbody></table></div>`;
+};
+$("acct-receipts").onclick = async () => {
+  const d = await keyGet("/v1/credits/purchases").catch(() => null);
+  if (!d) { $("acct-table").innerHTML = '<div class="err">The purchases couldn\'t be loaded. Check your key.</div>'; return; }
+  if (!d.purchases.length) { $("acct-table").innerHTML = '<p class="muted">No purchases on this key yet.</p>'; return; }
+  $("acct-table").innerHTML = `<div class="tablewrap"><table><thead><tr><th>Date</th><th>Paid with</th><th class="num">Pages</th><th class="num">Amount</th><th>Order</th><th></th></tr></thead><tbody>
+    ${d.purchases.map((p, i) => `<tr><td>${esc(p.at.slice(0, 10))}</td><td>${esc(p.provider === "paypal" ? "PayPal" : "Card (Stripe)")}</td><td class="num">${esc(p.pages)}</td>
+      <td class="num">${esc(p.currency)} ${esc(p.amount)}</td><td>${esc(p.order_id)}</td><td><button class="ghost" type="button" data-receipt="${i}">Download receipt</button></td></tr>`).join("")}
+    </tbody></table></div>`;
+  $("acct-table").querySelectorAll("[data-receipt]").forEach(b => b.onclick = () => {
+    const p = d.purchases[+b.dataset.receipt];
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>StructuraMCP receipt ${esc(p.order_id)}</title></head>
+      <body style="font-family:system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 24px;color:#10223a">
+      <h1 style="margin:0 0 4px">Receipt</h1><p style="color:#4a5b70;margin:0 0 24px">StructuraMCP page credits</p>
+      <table style="width:100%;border-collapse:collapse">
+      ${[["Date", p.at.replace("T", " ").replace("+00:00", " UTC")], ["Paid with", p.provider === "paypal" ? "PayPal" : "Card (Stripe)"],
+         ["Order", p.order_id], ["Pages", p.pages], ["Amount paid", p.currency + " " + p.amount]]
+        .map(r => `<tr><td style="padding:8px 0;border-bottom:1px solid #cfd9e2;color:#4a5b70">${esc(r[0])}</td><td style="padding:8px 0;border-bottom:1px solid #cfd9e2;text-align:right">${esc(r[1])}</td></tr>`).join("")}
+      </table><p style="color:#4a5b70;margin-top:24px">Issued by ${esc(location.host)}. Keep this for your records.</p></body></html>`;
+    download("structuramcp-receipt-" + p.order_id + ".html", html, "text/html");
+  });
 };
 keyInput.addEventListener("change", loadAccount);
 loadAccount();

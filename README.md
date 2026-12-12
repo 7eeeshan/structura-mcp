@@ -265,6 +265,7 @@ Listing copy:
 | `POST /v1/export/xlsx/batch` | – | `{"files": [{name, schema, document}]}` (up to 50) -> one workbook: Summary sheet + one sheet per file |
 | `GET /v1/usage?month=YYYY-MM` | key | Pages, amount, cache hits, LLM pages, balance |
 | `GET /v1/usage/history?months=6` | key | Pages, free repeats and spend per month (newest first, up to 24), plus balance |
+| `GET /v1/credits/purchases` | key | Receipts: each PayPal or Stripe purchase on the key (date, pages, amount, order id), newest first |
 | `POST /v1/credits/checkout` | key | Stripe Checkout URL for page credits (same 100-page smallest order) |
 | `GET /v1/credits/paypal/config` | key | Whether PayPal is on, public client id, price, minimum pages |
 | `POST /v1/credits/paypal/order` | key | `{"pages": N}` -> PayPal `order_id` + `approve_url` (PayPal balance or card). The smallest order is 100 pages: fewer is rounded up to 100 and a `notice` says so |
