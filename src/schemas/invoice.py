@@ -52,6 +52,7 @@ class CommercialInvoice(StrictModel):
     line_items: list[InvoiceLineItem] = Field(default_factory=list)
     vat_breakdown: list[VatLine] = Field(default_factory=list)
     subtotal: Num | None = None
+    discount: Num | None = Field(None, description="Discount taken off the subtotal, as a positive amount")
     vat_total: Num | None = None
     total: Num | None = None
 
@@ -65,7 +66,7 @@ class CommercialInvoice(StrictModel):
     def totals_reconcile(self) -> bool | None:
         sub_ok = totals_agree(self.subtotal, self.computed_subtotal)
         if self.subtotal is not None and self.vat_total is not None and self.total is not None:
-            grand_ok = totals_agree(self.total, self.subtotal + self.vat_total)
+            grand_ok = totals_agree(self.total, self.subtotal - (self.discount or 0) + self.vat_total)
             return bool(grand_ok) and (sub_ok is not False)
         return sub_ok
 

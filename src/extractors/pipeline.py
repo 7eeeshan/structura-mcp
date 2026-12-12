@@ -44,12 +44,13 @@ from src.extractors.llm_fallback import (
     llm_extract,
     plan_pages,
 )
+from src.extractors.locate import locate
 from src.regions import describe_region
 from src.schemas import SchemaSpec, resolve_schema, strip_computed
 
 logger = logging.getLogger(__name__)
 
-PIPELINE_VERSION = "2026.12.4"
+PIPELINE_VERSION = "2026.12.5"
 PREFIX = "structura:"
 LOCK_TTL_S = 300
 LOCK_WAIT_S = 90.0
@@ -73,6 +74,8 @@ class ParseOutcome(BaseModel):
     pipeline_version: str = PIPELINE_VERSION
     stats: dict[str, Any] = Field(default_factory=dict)
     region: dict[str, Any] = Field(default_factory=dict)
+    # Per line item: page, row box, per-field boxes and review flags (see src/extractors/locate.py).
+    locations: list[dict[str, Any]] = Field(default_factory=list)
 
     model_config = {"populate_by_name": True}
 
@@ -305,6 +308,7 @@ class ExtractionPipeline:
         try:
             outcome = await asyncio.to_thread(self._deterministic, pdf, spec, sha)
             outcome = await self._maybe_llm(pdf, spec, sha, outcome, key_id, allow_llm, force_llm)
+            outcome.locations = await asyncio.to_thread(self._locate, pdf, spec.name, outcome.document)
             await self.redis.set(self.result_key(sha, spec), outcome.model_dump_json(by_alias=True),
                                  ex=self.settings.cache_ttl_s)
             if outcome.needs_review:
@@ -313,6 +317,14 @@ class ExtractionPipeline:
         finally:
             if got_lock:
                 await self.redis.delete(lock_key)
+
+    @staticmethod
+    def _locate(pdf: bytes, schema: str, document: dict[str, Any]) -> list[dict[str, Any]]:
+        try:
+            return locate(pdf, schema, document)
+        except Exception:  # positions are a help for review; never fail a read over them
+            logger.exception("locate failed")
+            return []
 
     def _should_upgrade(self, hit: ParseOutcome, allow_llm: bool, force_llm: bool) -> bool:
         """Re-run when a weak deterministic-only cached result could now get the LLM pass."""

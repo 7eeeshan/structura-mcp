@@ -24,6 +24,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Literal
 
+import pymupdf
 from fastapi import Depends, FastAPI, File, Form, Header, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
@@ -35,7 +36,7 @@ from src.billing.metering import Account, BillingError
 from src.config import get_settings
 from src.documents import check_size, decode_base64_pdf, fetch_pdf
 from src.errors import AgentError, from_exception, payload
-from src.extractors.deterministic import ExtractionError
+from src.extractors.deterministic import ExtractionError, open_pdf
 from src.extractors.pipeline import PIPELINE_VERSION
 from src.idle import IdleMiddleware, IdleTracker, make_idle_hook
 from src.mcp_tools import TOOL_NAMES, mcp
@@ -44,7 +45,7 @@ from src.services import Services, get_services, run_parse, run_takeoff
 
 logger = logging.getLogger("structura")
 ROOT = Path(__file__).resolve().parent.parent
-PAID_PATHS = ("/v1/parse", "/v1/takeoff")
+PAID_PATHS = ("/v1/parse", "/v1/takeoff", "/v1/preview")  # /v1/preview needs a key but is free
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +203,16 @@ def _page_list(text: str | None) -> list[int] | None:
 # ---------------------------------------------------------------------------
 # App factory
 # ---------------------------------------------------------------------------
+def _render_page(data: bytes, page: int, width: int) -> bytes:
+    with open_pdf(data) as doc:
+        if page > doc.page_count:
+            raise ExtractionError("page_out_of_range", f"The PDF has {doc.page_count} pages.",
+                                  f"Ask for a page from 1 to {doc.page_count}.")
+        target = doc[page - 1]
+        zoom = width / max(target.rect.width, 1.0)
+        return target.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("png")
+
+
 def create_app(services: Services | None = None) -> FastAPI:
     if services is not None:
         from src.services import set_services
@@ -418,6 +429,20 @@ def create_app(services: Services | None = None) -> FastAPI:
         data = await file.read()
         check_size(data, svc.settings)
         return await run_takeoff(svc, data, account, scale or None, _page_list(pages), job="markups")
+
+    @app.post("/v1/preview/page", tags=["parse"], response_class=Response,
+              summary="A picture of one PDF page, for showing where read values came from (free, needs a key)")
+    async def preview_page(
+        file: UploadFile = File(..., description="The same PDF that was read"),
+        page: int = Form(1, ge=1, description="Page number, from 1"),
+        width: int = Form(900, ge=200, le=1600, description="Picture width in pixels"),
+        account: Account = Depends(current_account),
+        svc: Services = Depends(services_dep),
+    ) -> Response:
+        data = await file.read()
+        check_size(data, svc.settings)
+        png = await asyncio.to_thread(_render_page, data, page, width)
+        return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=600"})
 
     @app.post("/v1/parse/url", tags=["parse"], summary="Parse a PDF given by URL or base64 (JSON body)")
     async def parse_reference(

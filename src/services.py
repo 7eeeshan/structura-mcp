@@ -114,6 +114,8 @@ async def run_parse(services: Services, pdf: bytes, schema: str, account: Accoun
     }
     if output_format in ("json", "both"):
         result["document"] = outcome.document
+        result["locations"] = outcome.locations
+        result["cells_to_check"] = sum(len(loc.get("flags") or []) for loc in outcome.locations)
     if output_format in ("csv", "both"):
         result["csv"] = to_csv(spec, outcome.document)
     return result
