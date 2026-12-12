@@ -69,6 +69,25 @@
     <div id="msg" class="msg muted">Each page read uses one page from your balance. The same file again within 24 hours is free.</div>
   </div>
 
+  <div id="signup" class="panel">
+    <h2>No access key yet?</h2>
+    <p class="muted" style="margin:0 0 8px">Get a free key with your email. One key per email.</p>
+    <form id="signupform" class="row">
+      <label>Email
+        <input id="email" type="email" required placeholder="you@company.com" autocomplete="email">
+      </label>
+      <button id="signup-btn" type="submit">Get my key</button>
+    </form>
+    <div id="signupmsg" class="msg muted"></div>
+    <div id="keysave" style="display:none">
+      <p class="warn" style="margin:4px 0">Save your key now. It is shown only once and can't be recovered, and your pages belong to it.</p>
+      <div class="row">
+        <button id="copykey" type="button" class="ghost">Copy key</button>
+        <button id="downloadkey" type="button" class="ghost">Download key file</button>
+      </div>
+    </div>
+  </div>
+
   <div id="buy" class="panel" style="display:none">
     <h2>Buy pages</h2>
     <p class="muted">Pay with PayPal or a debit/credit card (no PayPal account needed). The pages go onto the access key above.</p>
@@ -96,6 +115,40 @@ const $ = (id) => document.getElementById(id);
 const keyInput = $("key");
 keyInput.value = localStorage.getItem("structura_key") || "";
 keyInput.addEventListener("change", () => localStorage.setItem("structura_key", keyInput.value.trim()));
+
+// -- Free key sign-up on this page, with copy and download so the key isn't lost --------------
+function saveKeyFile(key) {
+  const text = "StructuraMCP access key\n\n" + key + "\n\nKeep this file safe. The key holds your pages and can't be recovered.\n"
+    + "Use it on " + location.origin + "/app or send 'Authorization: Bearer <key>' to the API.\n";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  a.download = "structuramcp-key.txt";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function signupMsg(text, cls) { $("signupmsg").textContent = text; $("signupmsg").className = "msg " + (cls || "muted"); }
+if (keyInput.value) $("signup").style.display = "none";
+$("signupform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("signup-btn").disabled = true; signupMsg("Creating your key...");
+  try {
+    const r = await fetch("/v1/keys", { method: "POST", headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({ email: $("email").value.trim() }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = d.error || d; throw new Error((e && (e.message || e.detail)) || ("Request failed (" + r.status + ")")); }
+    keyInput.value = d.api_key;
+    localStorage.setItem("structura_key", d.api_key);
+    $("keysave").style.display = "";
+    signupMsg("Done. Your key is filled in above" + (d.credits_pages ? " with " + d.credits_pages + " free pages" : "") + ".", "ok");
+    if (typeof setupPayPal === "function") setupPayPal();
+  } catch (e) { signupMsg(e.message, "err"); }
+  $("signup-btn").disabled = false;
+});
+$("copykey").onclick = async () => {
+  try { await navigator.clipboard.writeText(keyInput.value.trim()); signupMsg("Key copied.", "ok"); }
+  catch (e) { keyInput.type = "text"; keyInput.select(); signupMsg("Select the key above and copy it.", "warn"); }
+};
+$("downloadkey").onclick = () => saveKeyFile(keyInput.value.trim());
 
 const parsed = [];        // {name, schema, result}
 const columnsCache = {};

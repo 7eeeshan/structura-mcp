@@ -212,6 +212,20 @@ def test_browsers_get_landing_page_agents_get_json(client):
     assert "status" in client.get("/v1/credits/success").json()
 
 
+def test_landing_page_buys_with_paypal_first_and_offers_key_saving(client):
+    page = client.get("/", headers={"Accept": "text/html"}).text
+    assert page.index("/v1/credits/paypal/order") < page.index("/v1/credits/checkout")
+    assert 'id="download-key"' in page and 'id="copy-key"' in page
+    assert "totals_reconcile" in page and 'href="/app"' in page
+    assert "{PRICE_PER_PAGE}" not in page
+
+
+def test_browser_app_offers_free_key_signup(client):
+    page = client.get("/app").text
+    assert 'id="signupform"' in page and "/v1/keys" in page
+    assert 'id="downloadkey"' in page and 'id="copykey"' in page
+
+
 def test_payment_gate_returns_402_before_upload(client, sample_pdfs):
     data, _, _ = sample_pdfs["boq_grid_multipage"]
     resp = client.post("/v1/parse", files={"file": ("b.pdf", data)}, data={"schema": "boq"})

@@ -32,6 +32,20 @@
   .muted { color:var(--muted); }
   footer { margin-top:56px; color:var(--muted); font-size:14px; border-top:1px solid var(--line); padding-top:18px; }
   a { color:var(--accent); }
+  .cta { display:flex; gap:10px; flex-wrap:wrap; margin-top:22px; }
+  .btn { display:inline-block; padding:12px 18px; border-radius:8px; background:var(--accent); color:#111; font-weight:700; text-decoration:none; }
+  .btn.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  .tablewrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  th { background:#0b0e13; color:var(--muted); font-weight:600; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  tr.bad td { background:rgba(248,81,73,.12); }
+  .yes { color:var(--ok); font-weight:700; } .no { color:var(--err); font-weight:700; }
+  ol.steps { padding-left:20px; } ol.steps li { margin:8px 0; }
+  details { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 16px; margin:8px 0; }
+  summary { cursor:pointer; font-weight:600; }
+  details p { color:var(--muted); margin:8px 0 2px; }
 </style>
 </head>
 <body>
@@ -39,13 +53,58 @@
   <div class="brand">StructuraMCP</div>
   <h1>Construction and procurement PDFs, straight into clean JSON.</h1>
   <p class="lead">Send a Bill of Quantities, a supplier quote, an invoice or a spec sheet. Get back JSON or CSV that is validated against a strict schema, with line items, units, quantities, rates and totals checked. Use it from any AI agent over MCP, or from your own code over REST.</p>
+  <div class="cta">
+    <a class="btn" href="/app">Try it in your browser</a>
+    <a class="btn ghost" href="#start">Get a free key</a>
+    <a class="btn ghost" href="#checks">What we check</a>
+  </div>
 
   <div class="grid">
     <div class="card"><b>Bills of Quantities</b><span>Item refs, descriptions, units, quantities, rates and amounts, with total checks.</span></div>
     <div class="card"><b>Supplier quotes</b><span>Parse several and compare them side by side for free.</span></div>
     <div class="card"><b>Invoices</b><span>Header, line items, tax and totals that add up.</span></div>
     <div class="card"><b>Spec sheets</b><span>Product attributes as structured key/value data.</span></div>
+    <div class="card"><b>Drawing takeoff</b><span>Room areas, lengths and counts measured from CAD and scanned plans.</span></div>
+    <div class="card"><b>Markups</b><span>Bluebeam and Acrobat markups listed with lengths, areas and totals.</span></div>
   </div>
+
+  <h2 id="example">What a result looks like</h2>
+  <p class="muted">An example Bill of Quantities, read and checked. Each line's amount is checked against quantity &times; rate, and the bill total is checked against the lines. A line that doesn't add up is flagged, so your team looks at that line instead of the whole bill.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Item</th><th>Description</th><th>Unit</th><th class="num">Qty</th><th class="num">Rate (OMR)</th><th class="num">Amount (OMR)</th><th>Check</th></tr>
+    <tr><td>A1.1</td><td>Excavation in ordinary soil</td><td>m&sup3;</td><td class="num">420</td><td class="num">3.250</td><td class="num">1,365.000</td><td class="yes">OK</td></tr>
+    <tr><td>A1.2</td><td>Blinding concrete, 75 mm</td><td>m&sup2;</td><td class="num">180</td><td class="num">4.800</td><td class="num">864.000</td><td class="yes">OK</td></tr>
+    <tr class="bad"><td>A1.3</td><td>Reinforced concrete C35 footings</td><td>m&sup3;</td><td class="num">64</td><td class="num">58.500</td><td class="num">3,474.000</td><td class="no">Should be 3,744.000</td></tr>
+    <tr><td></td><td><b>Stated bill total</b></td><td></td><td></td><td></td><td class="num"><b>5,703.000</b></td><td class="yes">Matches the lines</td></tr>
+  </table></div>
+  <p class="muted">The JSON says the same thing, so an agent or script can act on it:</p>
+<pre><code>{ "item_code": "A1.3", "qty": 64, "rate": 58.5, "amount": 3474.0,
+  "arithmetic_ok": false }
+...
+{ "stated_total": 5703.0, "computed_total": 5703.0, "totals_reconcile": true }</code></pre>
+
+  <h2 id="checks">What StructuraMCP checks that a general PDF reader leaves to you</h2>
+  <div class="tablewrap"><table>
+    <tr><th></th><th>StructuraMCP</th><th>General document APIs</th></tr>
+    <tr><td>Quantity &times; rate checked on every line</td><td class="yes">Built in</td><td>You write it</td></tr>
+    <tr><td>Stated totals checked against the lines</td><td class="yes">Built in</td><td>You write it</td></tr>
+    <tr><td>3-decimal currencies (OMR, BHD, KWD) and R.O./Bz. columns</td><td class="yes">Built in</td><td>Often misread</td></tr>
+    <tr><td>Schemas made for BoQs, quotes, invoices and spec sheets</td><td class="yes">Ready to use</td><td>You design them</td></tr>
+    <tr><td>Supplier quotes compared side by side</td><td class="yes">Free</td><td>Not offered</td></tr>
+    <tr><td>Measured takeoff from drawings</td><td class="yes">Built in</td><td>Not offered</td></tr>
+    <tr><td>Excel workbook output</td><td class="yes">Free</td><td>Usually extra work</td></tr>
+    <tr><td>MCP server for Claude, Cursor and VS Code</td><td class="yes">Included</td><td>Sometimes</td></tr>
+  </table></div>
+
+  <h2>Measured, not promised</h2>
+  <p class="muted">On 100 generated floor plans that were never used while tuning, the scanned-drawing reader read the scale from the title block 98% of the time, found 97% of named rooms, and got 97% of room areas within 2%. Rooms it is unsure of are marked low confidence for review. You can rerun the test yourself from the open benchmark script.</p>
+
+  <h2 id="start">Start in three steps</h2>
+  <ol class="steps">
+    <li><b>Get a free key</b> with your email below. Save it with the Copy or Download button, because it is shown only once.</li>
+    <li><b>Read your first PDF</b> on the <a href="/app">browser page</a>, or call the API or MCP server with your key.</li>
+    <li><b>Buy more pages</b> when you need them, with PayPal or a debit or credit card through PayPal. No subscription.</li>
+  </ol>
 
   <h2>Get a free API key</h2>
   <p class="muted">{FREE_TRIAL_PAGES} free pages, no card needed. One key per email.</p>
@@ -57,6 +116,9 @@
   <div id="keybox" class="keybox">
     <p>Your API key (copy it now, it is shown only once):</p>
     <pre><code id="key"></code></pre>
+    <p class="muted">The key holds your pages and can't be recovered.
+      <button id="copy-key" type="button">Copy key</button>
+      <button id="download-key" type="button">Download key file</button></p>
   </div>
 
   <h2>Use it</h2>
@@ -76,13 +138,22 @@
 }</code></pre>
 
   <h2>Pricing</h2>
-  <p><span class="price">${PRICE_PER_PAGE}</span> <span class="muted">per parsed page. Pay as you go, no subscription. Validation and quote comparison are free.</span></p>
+  <p><span class="price">${PRICE_PER_PAGE}</span> <span class="muted">per parsed page. Pay as you go, no subscription. Validation, quote comparison and Excel export are free.</span></p>
+  <p class="muted">Pay with PayPal, or with a debit or credit card on PayPal's checkout.</p>
   <form id="buy">
     <input id="buy-key" type="password" required placeholder="Your API key" autocomplete="off">
     <input id="buy-pages" type="number" min="10" step="10" value="100" required style="flex:0 1 120px" aria-label="Pages">
     <button id="buy-btn" type="submit">Buy pages</button>
   </form>
   <div id="buy-msg" class="msg" role="status"></div>
+
+  <h2>Questions</h2>
+  <details><summary>Which documents can it read?</summary><p>Bills of Quantities, supplier quotations, invoices and tax invoices, technical data sheets, CAD and scanned floor plans for takeoff, and Bluebeam or Acrobat markups.</p></details>
+  <details><summary>What do I pay for?</summary><p>Each page read uses one page from your balance. Reading the same file again within 24 hours is free, and validation, quote comparison and Excel export are always free.</p></details>
+  <details><summary>What if a read fails?</summary><p>If a document can't be read, the pages charged for it go back to your balance.</p></details>
+  <details><summary>How do I pay?</summary><p>With PayPal, using your PayPal balance or a debit or credit card on PayPal's checkout. Your pages are added as soon as the payment completes.</p></details>
+  <details><summary>Can my AI agent use it?</summary><p>Yes. Add the MCP server above to Claude, Cursor, VS Code or any MCP client, with your key in the Authorization header.</p></details>
+  <details><summary>I lost my key. What now?</summary><p>Keys can't be recovered, because only you hold them. Download the key file when you sign up and keep it somewhere safe.</p></details>
 
   <footer>
     For agents: <a href="/llms.txt">llms.txt</a> · <a href="/docs">API docs</a> · <a href="/openapi.json">OpenAPI</a> · <a href="/.well-known/mcp.json">MCP manifest</a>
@@ -120,23 +191,39 @@ $("signup").addEventListener("submit", async (ev) => {
   btn.disabled = false;
 });
 
+$("copy-key").addEventListener("click", async () => {
+  const msg = $("signup-msg");
+  try { await navigator.clipboard.writeText($("key").textContent); say(msg, "Key copied.", "ok"); }
+  catch (e) { say(msg, "Select the key above and copy it.", "err"); }
+});
+$("download-key").addEventListener("click", () => {
+  const key = $("key").textContent;
+  const text = "StructuraMCP API key\n\n" + key + "\n\nKeep this file safe. The key holds your pages and can't be recovered.\n"
+    + "Use it on " + location.origin + "/app or send 'Authorization: Bearer <key>' to the API.\n";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  a.download = "structuramcp-key.txt";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
 $("buy").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const btn = $("buy-btn"), msg = $("buy-msg");
   btn.disabled = true; say(msg, "Opening checkout...");
   try {
     const key = $("buy-key").value.trim(), pages = parseInt($("buy-pages").value, 10);
-    let d;
+    // PayPal first (it works where Stripe doesn't); Stripe only when PayPal isn't set up on this server.
+    // /app finishes a PayPal payment when the buyer comes back.
     try {
-      d = await post("/v1/credits/checkout", { pages }, key);
-    } catch (e) {
-      if (e.code !== "use_paypal") throw e;
-      // Stripe isn't available here: pay on PayPal (PayPal balance or card); /app finishes the payment on return.
-      d = await post("/v1/credits/paypal/order", { pages }, key);
+      const d = await post("/v1/credits/paypal/order", { pages }, key);
       localStorage.setItem("structura_key", key);
       window.location.href = d.approve_url;
       return;
+    } catch (e) {
+      if (e.code !== "paypal_disabled") throw e;
     }
+    const d = await post("/v1/credits/checkout", { pages }, key);
     window.location.href = d.checkout_url;
   } catch (e) { say(msg, e.message, "err"); btn.disabled = false; }
 });
