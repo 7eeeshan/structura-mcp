@@ -510,6 +510,31 @@ $("go").onclick = async () => {
   });
 })();
 
+// -- Files added on the home page -------------------------------------------------------------
+(() => {
+  if (!window.indexedDB) return;
+  const open = indexedDB.open("structura", 1);
+  open.onupgradeneeded = () => open.result.createObjectStore("handoff");
+  open.onsuccess = () => {
+    const db = open.result;
+    const tx = db.transaction("handoff", "readwrite"), store = tx.objectStore("handoff");
+    const get = store.get("pending");
+    get.onsuccess = () => {
+      const h = get.result;
+      store.delete("pending");
+      if (!h || !h.files || !h.files.length || Date.now() - (h.at || 0) > 30 * 60 * 1000) return;
+      const dt = new DataTransfer(); h.files.forEach(f => dt.items.add(f));
+      $("files").files = dt.files;
+      if ([...$("schema").options].some(o => o.value === h.schema)) {
+        $("schema").value = h.schema; $("schema").dispatchEvent(new Event("change"));
+      }
+      const n = h.files.length, ready = `${n} PDF${n === 1 ? "" : "s"} from the home page ${n === 1 ? "is" : "are"} ready.`;
+      setMsg(keyInput.value.trim() ? `${ready} Press Read PDFs.` : `${ready} Enter your access key, or get a free one below, then press Read PDFs.`);
+      $("drop").scrollIntoView({ block: "center" });
+    };
+  };
+})();
+
 // -- Account: pages left, this month's use and history --------------------------------------
 function money(v) { return "US$" + (Number(v) || 0).toFixed(2); }
 async function keyGet(path) {
