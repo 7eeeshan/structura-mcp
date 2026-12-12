@@ -59,7 +59,8 @@ HEADER_SYNONYMS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "invoice": {
         "item_code": ("item", "item no", "item code", "sku", "part no", "part number", "code", "article", "article no", "product code", "ref", "s no", "sr no", "sl no", "serial no"),
-        "description": ("description", "item description", "goods", "description of goods", "product", "particulars", "details", "service"),
+        "description": ("description", "item description", "goods", "description of goods", "product", "particulars", "details", "service",
+                        "item name", "item details", "product name", "product description"),
         "hs_code": ("hs code", "hs", "hts", "tariff code", "commodity code", "hs no"),
         "country_of_origin": ("origin", "country of origin", "coo", "made in"),
         "unit": ("unit", "uom", "units"),
@@ -71,7 +72,8 @@ HEADER_SYNONYMS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "quote": {
         "item_code": ("item", "item no", "item code", "sku", "part no", "code", "ref", "line", "s no", "sr no", "sl no", "serial no"),
-        "description": ("description", "item description", "product", "particulars", "details", "material", "scope"),
+        "description": ("description", "item description", "product", "particulars", "details", "material", "scope",
+                        "item name", "item details", "product name"),
         "brand_model": ("brand", "make", "model", "brand model", "make model", "manufacturer", "offered brand"),
         "unit": ("unit", "uom", "units"),
         "qty": ("qty", "quantity", "qnty", "required qty"),
@@ -121,6 +123,8 @@ TOTAL_ROW = re.compile(
     r"zwischensumme|nettobetrag|gesamtbetrag|endbetrag|bruttobetrag|base\s+imponible|importe\s+total|imponibile|totale)\b",
     re.I,
 )
+# Header words that name the description column when no 'Description' column exists.
+ITEM_AS_DESCRIPTION = {"item", "items", "goods", "product", "material", "materials", "article", "service"}
 SKIP_ROW = re.compile(r"^\s*(?:carried\s+(?:forward|to\s+collection)|brought\s+forward|c/f|b/f|page\s+total|to\s+collection)\b", re.I)
 CODE_PREFIX = re.compile(
     r"^\s*(\d{2} \d{2} \d{2}(?:\.\d{2})?|[A-Z]{1,3}\d{4}(?:[.\-/]\d{1,3}){0,2}|[A-Z]{0,3}\d{1,3}(?:[.\-/]\d{1,3}){0,3}[a-z]?"
@@ -483,6 +487,7 @@ class RowConsumer:
     def detect_header(self, row: list[Any]) -> ColumnMapping | None:
         columns: dict[int, str] = {}
         unmapped: list[str] = []
+        duplicates: list[tuple[int, str]] = []
         for idx, cell in enumerate(row):
             if cell is None or not str(cell).strip():
                 continue
@@ -491,9 +496,13 @@ class RowConsumer:
             fld = self.matcher.match(cell)
             if fld and fld not in columns.values():
                 columns[idx] = fld
-            elif not fld:
+            elif fld:
+                duplicates.append((idx, fld))
+            else:
                 unmapped.append(str(cell).strip())
         desc = DESCRIPTION_FIELD[self.schema]
+        if desc not in columns.values():
+            self._item_column_as_description(row, columns, duplicates)
         real = {k: v for k, v in columns.items() if v != "_ignore"}
         if desc not in real.values() or len(real) < 2:
             return None
@@ -508,6 +517,23 @@ class RowConsumer:
         mapping = ColumnMapping(columns=columns, ncols=len(row), header_texts=[str(c or "") for c in row], unmapped=unmapped)
         self.attach_subunits(mapping, row)
         return mapping
+
+    def _item_column_as_description(self, row: list[Any], columns: dict[int, str],
+                                    duplicates: list[tuple[int, str]]) -> None:
+        """'Code | Item | Qty | Rate | Total': with no description column, a bare 'Item' header
+        holds the description, and the code column keeps the item code."""
+        desc = DESCRIPTION_FIELD[self.schema]
+        candidates = [idx for idx in [*columns, *(i for i, _ in duplicates)]
+                      if normalize_header(row[idx]) in ITEM_AS_DESCRIPTION]
+        if len(candidates) != 1:
+            return
+        idx = candidates[0]
+        previous = columns.get(idx)
+        columns[idx] = desc
+        if previous == "item_code":
+            spare = next((i for i, f in duplicates if f == "item_code" and i != idx), None)
+            if spare is not None:
+                columns[spare] = "item_code"
 
     def attach_subunits(self, mapping: ColumnMapping, row: list[Any]) -> bool:
         """Link 'Bz.' / 'Fils' / 'Halala' columns to the money column on their left.
@@ -649,6 +675,12 @@ class RowConsumer:
         desc_field = DESCRIPTION_FIELD[self.schema]
         description = cells.get(desc_field, "")
         label_text = description or cells.get("item_code", "")
+        if not label_text:
+            # Summary blocks ("Discount 2%", "Total Due") often put their label under another column.
+            label_text = next((re.sub(r"\s+", " ", str(c)).strip() for c in row
+                               if c is not None and str(c).strip() and not looks_numeric(c)), "")
+            if not TOTAL_ROW.match(label_text):
+                label_text = ""
 
         if self.schema != "spec_sheet" and label_text and TOTAL_ROW.match(label_text):
             self._record_total(label_text, cells, row)
@@ -782,6 +814,7 @@ class RowConsumer:
             key = "subtotal"
         elif "discount" in low:
             key = "discount"
+            value = abs(value)
         else:
             key = "total"
         self.totals[key] = value
@@ -915,7 +948,7 @@ def _find(pattern: str, text: str, group: int = 1) -> str | None:
 
 
 def _party_block(label_pattern: str, text: str) -> dict[str, Any]:
-    m = re.search(rf"^\s*(?:{label_pattern})\s*[:\-]?\s*(.*)$", text, re.I | re.M)
+    m = re.search(rf"^\s*(?:{label_pattern})\b\s*[:\-]?\s*(.*)$", text, re.I | re.M)
     if not m:
         return {}
     first = m.group(1).strip()
@@ -923,7 +956,7 @@ def _party_block(label_pattern: str, text: str) -> dict[str, Any]:
     lines = ([first] if first else []) + [ln.strip() for ln in following[:5]]
     block: list[str] = []
     for ln in lines:
-        if not ln or re.match(r"^(?:invoice|date|due|ship|bill|buyer|seller|supplier|customer|from|to|vat|tax|po\b)", ln, re.I) and block:
+        if not ln or re.match(r"^(?:invoice|date|due|ship|bill|buyer|seller|supplier|customer|from|to|vat|tax|po)\b", ln, re.I) and block:
             break
         block.append(ln)
     if not block:
@@ -932,6 +965,26 @@ def _party_block(label_pattern: str, text: str) -> dict[str, Any]:
     if len(block) > 1:
         party["address"] = ", ".join(block[1:4])
     return party
+
+
+_NOT_A_NAME = re.compile(r"^\s*(?:page|date|ref|tel|phone|fax|e-?mail|www\.|https?:|p\.?o\.?\s*box|valid|delivery|payment|terms)\b", re.I)
+
+
+def _first_name_line(head: str, schema: str, skip: str) -> str | None:
+    """The first line that can stand in for the company name, looked for above the item table only:
+    never a column heading, a label such as 'Tel' or 'Date', or a line of the table itself."""
+    matcher = HeaderMatcher(schema)
+    for raw in head.splitlines():
+        text = raw.strip()
+        if not text:
+            continue
+        if matcher.match(text) is not None:
+            break  # reached the table's headings
+        if re.search(skip, text, re.I) or _NOT_A_NAME.match(text) or looks_numeric(text):
+            continue
+        if len(re.findall(r"[A-Za-z]", text)) >= 4:
+            return text
+    return None
 
 
 def extract_header_fields(schema: str, pages: list[PageText]) -> dict[str, Any]:
@@ -957,7 +1010,7 @@ def extract_header_fields(schema: str, pages: list[PageText]) -> dict[str, Any]:
         seller = _party_block(r"seller|supplier|from|sold\s+by|exporter|vendor", head)
         buyer = _party_block(r"buyer|bill\s+to|billed\s+to|customer|sold\s+to|consignee|importer|to", head)
         if not seller.get("name"):
-            first_line = next((ln.strip() for ln in head.splitlines() if ln.strip() and not re.search(r"invoice", ln, re.I)), None)
+            first_line = _first_name_line(head, schema, r"invoice")
             if first_line:
                 seller["name"] = first_line
         if tax_ids:
@@ -973,7 +1026,7 @@ def extract_header_fields(schema: str, pages: list[PageText]) -> dict[str, Any]:
         out["delivery_terms"] = _find(r"^\s*(?:delivery(?:\s+terms)?|incoterms?)\s*[:\-]\s*(.+)$", full)
         supplier = _party_block(r"supplier|vendor|from|quoted\s+by", head)
         if not supplier.get("name"):
-            first_line = next((ln.strip() for ln in head.splitlines() if ln.strip() and not re.search(r"quot", ln, re.I)), None)
+            first_line = _first_name_line(head, schema, r"quot")
             if first_line:
                 supplier["name"] = first_line
         if tax_ids:
@@ -998,9 +1051,11 @@ def _text_totals(schema: str, pages: list[PageText], decimal_comma: bool = False
     tax = r"(?:vat|tax|gst|hst|tva|iva|mwst|ust|btw|moms|mva|alv|kdv|ppn|sst)"
     found: dict[str, Decimal] = {}
     patterns = {
-        "subtotal": rf"(?:sub[\s\-]?total|net\s+total|total\s+(?:excl|before)\.?\s+{tax}|total\s+ht|zwischensumme|nettobetrag|"
-                    rf"base\s+imponible|imponibile)\s*{amount}",
-        "vat": rf"\b{tax}(?:\s*(?:@|at|à|zu)?\s*[\d.,]+\s*%)?(?:\s+amount)?\s*{amount}",
+        "subtotal": rf"(?:sub[\s\-]?total|net\s+total|total\s+(?:excl(?:uding|usive)?|before|ex)\.?\s+(?:of\s+)?{tax}|total\s+ht|"
+                    rf"zwischensumme|nettobetrag|base\s+imponible|imponibile)\s*{amount}",
+        "vat": rf"(?<!excl )(?<!excl\. )(?<!excluding )(?<!exclusive of )(?<!before )(?<!ex )(?<!of )"
+               rf"\b{tax}(?:\s*(?:@|at|à|zu)?\s*[\d.,]+\s*%)?(?:\s+amount)?\s*{amount}",
+        "discount": rf"\b(?:discount|less\s+discount|rebate)(?:\s*(?:@|at)?\s*[\d.,]+\s*%)?\s*{amount}",
         "total": rf"(?:grand\s+total|total\s+(?:amount\s+)?(?:due|payable|incl\.?\s+{tax})|amount\s+due|total\s+ttc|gesamtbetrag|"
                  rf"endbetrag|bruttobetrag|importe\s+total|total\s+(?:bid|tender|contract)(?:\s+(?:sum|price|amount))?|"
                  rf"(?:bid|tender|contract)\s+(?:total|sum|price)|^\s*total)\s*{amount}",
@@ -1010,7 +1065,7 @@ def _text_totals(schema: str, pages: list[PageText], decimal_comma: bool = False
         for raw in reversed(matches):
             value = parse_number(raw, decimal_comma)
             if value is not None:
-                found[key] = value
+                found[key] = abs(value) if key == "discount" else value
                 break
     return found
 
@@ -1093,12 +1148,16 @@ def extract(data: bytes, schema: str, max_pages: int | None = None) -> Determini
     if schema == "boq":
         document.update(stated_subtotal=totals.get("subtotal"), stated_vat=totals.get("vat"), stated_total=totals.get("total"))
     elif schema == "invoice":
-        document.update(subtotal=totals.get("subtotal"), vat_total=totals.get("vat"), total=totals.get("total"))
+        document.update(subtotal=totals.get("subtotal"), vat_total=totals.get("vat"), total=totals.get("total"),
+                        discount=totals.get("discount"))
         breakdown = _vat_breakdown(pages)
         if breakdown:
             document["vat_breakdown"] = breakdown
     elif schema == "quote":
-        document.update(subtotal=totals.get("subtotal"), tax=totals.get("vat"), total=totals.get("total"))
+        total = totals.get("total")
+        if total is None and totals.get("vat") is None and totals.get("subtotal") is not None:
+            total = totals["subtotal"]  # "Total excluding VAT" with no tax shown is the quote total
+        document.update(subtotal=totals.get("subtotal"), tax=totals.get("vat"), total=total)
     return DeterministicResult(schema=schema, document=document, stats=stats, page_texts=pages)
 
 

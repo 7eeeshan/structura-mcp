@@ -67,6 +67,23 @@
   .colpick div { display:flex; gap:8px; align-items:center; }
   .colpick input[type=text] { flex:1; padding:6px 8px; font-size:14px; }
   .new { display:inline-block; background:var(--marker); border:1px solid var(--text); border-radius:3px; font-size:12px; font-weight:700; padding:0 5px; margin-left:6px; vertical-align:3px; }
+  .review { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:14px; align-items:start; }
+  .review.solo { grid-template-columns:1fr; }
+  .source { border:1px solid var(--line); border-radius:6px; padding:10px 12px; position:sticky; top:12px; background:#fff; }
+  .source p { margin:0 0 8px; font-size:14px; }
+  .pagebox { position:relative; line-height:0; }
+  .pagebox img { width:100%; height:auto; display:block; border:1px solid var(--line); }
+  .hl { position:absolute; pointer-events:none; display:none; }
+  .hl.row { background:rgba(255,210,63,.38); outline:2px solid var(--marker); mix-blend-mode:multiply; }
+  .hl.cell { outline:2px solid var(--err); outline-offset:1px; }
+  .reasons { margin:8px 0 0; padding-left:18px; font-size:14px; }
+  .reasons li { margin:3px 0; }
+  tr[data-i] { cursor:pointer; }
+  tr[data-i]:focus-visible { outline:2px solid var(--text); outline-offset:-2px; }
+  tr.sel td { background:var(--marker-soft); box-shadow:inset 0 1px 0 var(--marker), inset 0 -1px 0 var(--marker); }
+  td.flag { background:#fbefec; box-shadow:inset 0 -2px 0 var(--err); }
+  .onlycheck { display:inline-flex; gap:6px; align-items:center; font-size:14px; }
+  @media (max-width:980px) { .review { grid-template-columns:1fr; } .source { position:static; } }
   @media (max-width:860px) { .twocol { grid-template-columns:1fr; } .top nav { display:none; } }
 </style>
 </head>
@@ -402,12 +419,17 @@ async function render(entry) {
   if (rg.measurement_system) regionChips.push(`<span class="chip muted">${esc(rg.measurement_system)} units</span>`);
   if (rg.tax && rg.tax.implied_rate !== undefined) regionChips.push(`<span class="chip muted">${esc(rg.tax.name || "Tax")} ${esc(rg.tax.implied_rate)}%</span>`);
   for (const st of rg.measurement_standards || []) regionChips.push(`<span class="chip muted" title="${esc(st.name)}">${esc(st.code)}</span>`);
+  const byIdx = {};
+  for (const loc of result.locations || []) byIdx[loc.index] = loc;
+  const toCheck = result.cells_to_check || 0;
+  const canShow = !!entry.file && Object.keys(byIdx).length > 0;
   const card = document.createElement("div");
   card.className = "panel";
   card.innerHTML = `
     <h2>${esc(name)}</h2>
     <div class="chips">
       <span class="chip">${items.length} lines</span>
+      ${toCheck ? `<span class="chip warn">${toCheck} ${toCheck === 1 ? "cell" : "cells"} to check</span>` : ""}
       <span class="chip">${esc(result.pages)} pages</span>
       <span class="chip ${result.needs_review ? "warn" : "ok"}">${result.needs_review ? "Please check" : "Read with confidence"} (${Math.round((result.confidence || 0) * 100)}%)</span>
       ${bad ? `<span class="chip err">${bad} lines where qty × rate ≠ amount</span>` : ""}
@@ -415,9 +437,21 @@ async function render(entry) {
       ${result.billing && result.billing.credit_balance_pages !== undefined ? `<span class="chip muted">Pages left: ${esc(result.billing.credit_balance_pages)}</span>` : ""}
     </div>
     ${(result.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join("")}
-    <div class="actions"><button data-k="xlsx">Download Excel</button><button class="ghost" data-k="csv">Download CSV</button><button class="ghost" data-k="json">Download JSON</button></div>
+    <div class="actions"><button data-k="xlsx">Download Excel</button><button class="ghost" data-k="csv">Download CSV</button><button class="ghost" data-k="json">Download JSON</button>
+      ${toCheck ? `<label class="onlycheck"><input type="checkbox" data-k="only"> Show only lines to check</label>` : ""}</div>
+    <div class="review${canShow ? "" : " solo"}">
     <div class="tablewrap"><table><thead><tr>${cols.map(c => `<th>${esc(LABELS[c] || c)}</th>`).join("")}</tr></thead>
-    <tbody>${items.map(i => `<tr class="${i.arithmetic_ok === false ? "bad" : ""}">${cols.map(c => `<td class="${NUMERIC.has(c) ? "num" : ""}">${esc(fmt(i[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    <tbody>${items.map((i, n) => {
+      const flags = (byIdx[n] || {}).flags || [];
+      return `<tr data-i="${n}" tabindex="0" class="${i.arithmetic_ok === false ? "bad" : ""}${flags.length ? " check" : ""}">${cols.map(c => {
+        const f = flags.find(x => x.field === c);
+        return `<td class="${NUMERIC.has(c) ? "num" : ""}${f ? " flag" : ""}"${f ? ` title="${esc(f.reason)}"` : ""}>${esc(fmt(i[c]))}</td>`;
+      }).join("")}</tr>`;
+    }).join("")}</tbody></table></div>
+    ${canShow ? `<aside class="source" aria-live="polite"><p data-k="cap" class="muted">Click a line, or pick it and press Enter, to see where it came from in the PDF.</p>
+      <div class="pagebox" hidden><img data-k="img" alt=""><div class="hl row"></div><div class="hl cell"></div></div>
+      <ul class="reasons" data-k="why"></ul></aside>` : ""}
+    </div>`;
   card.querySelector('[data-k="xlsx"]').onclick = async () => {
     try { await downloadXlsx("/v1/export/xlsx", { schema, document: result.document }, baseName(name) + ".xlsx"); }
     catch (e) { setMsg(`${name}: ${e.message}`, "err"); }
@@ -428,7 +462,84 @@ async function render(entry) {
     download(baseName(name) + ".csv", lines.join("\r\n"), "text/csv;charset=utf-8");
   };
   card.querySelector('[data-k="json"]').onclick = () => download(baseName(name) + ".json", JSON.stringify(result, null, 2), "application/json");
+  const only = card.querySelector('[data-k="only"]');
+  if (only) only.onchange = () => card.querySelectorAll("tbody tr").forEach(tr => { tr.hidden = only.checked && !tr.classList.contains("check"); });
+  if (canShow) wireSource(card, entry, cols, byIdx);
   $("results").prepend(card);
+}
+
+// Click a line (or a cell) to see where it sits on the PDF page. The page picture comes from
+// /v1/preview/page, which needs the access key but uses no pages.
+function wireSource(card, entry, cols, byIdx) {
+  const cap = card.querySelector('[data-k="cap"]'), why = card.querySelector('[data-k="why"]');
+  const box = card.querySelector(".pagebox"), img = card.querySelector('[data-k="img"]');
+  const rowHl = card.querySelector(".hl.row"), cellHl = card.querySelector(".hl.cell");
+  const pics = entry.pics || (entry.pics = {});
+  let ticket = 0;
+  const place = (el, b, size) => {
+    if (!b) { el.style.display = "none"; return; }
+    const pad = 2;
+    el.style.left = ((b[0] - pad) / size[0] * 100) + "%";
+    el.style.top = ((b[1] - pad) / size[1] * 100) + "%";
+    el.style.width = ((b[2] - b[0] + 2 * pad) / size[0] * 100) + "%";
+    el.style.height = ((b[3] - b[1] + 2 * pad) / size[1] * 100) + "%";
+    el.style.display = "block";
+  };
+  async function picture(page) {
+    if (!pics[page]) pics[page] = (async () => {
+      const body = new FormData();
+      body.append("file", entry.file); body.append("page", page); body.append("width", 1100);
+      const r = await fetch("/v1/preview/page", { method:"POST", headers:{ "Authorization":"Bearer " + keyInput.value.trim() }, body });
+      if (!r.ok) { delete pics[page]; throw failure(r, await r.json().catch(() => ({}))); }
+      return URL.createObjectURL(await r.blob());
+    })();
+    return pics[page];
+  }
+  async function show(n, field) {
+    const mine = ++ticket;
+    card.querySelectorAll("tr.sel").forEach(tr => tr.classList.remove("sel"));
+    const tr = card.querySelector(`tr[data-i="${n}"]`);
+    if (tr) tr.classList.add("sel");
+    const loc = byIdx[n];
+    why.innerHTML = "";
+    if (!loc || !loc.bbox) {
+      box.hidden = true;
+      cap.textContent = `Line ${n + 1}: I couldn't find this line on the page, so please check it against the PDF.`;
+      return;
+    }
+    cap.textContent = `Line ${n + 1}, page ${loc.page}. Loading the page...`;
+    try {
+      const url = await picture(loc.page);
+      if (mine !== ticket) return;
+      if (img.src !== url) img.src = url;
+      img.alt = `Page ${loc.page} of ${entry.name}, with line ${n + 1} marked`;
+      box.hidden = false;
+      place(rowHl, loc.bbox, loc.page_size);
+      place(cellHl, field && loc.fields && loc.fields[field] ? loc.fields[field][0] : null, loc.page_size);
+      cap.textContent = `Line ${n + 1}, page ${loc.page}.` + (field && !(loc.fields || {})[field] ? ` I couldn't point to the ${(LABELS[field] || field).toLowerCase()} on its own.` : "");
+      for (const f of loc.flags || []) {
+        const li = document.createElement("li"); li.textContent = f.reason; why.appendChild(li);
+      }
+    } catch (e) {
+      if (mine === ticket) { box.hidden = true; cap.textContent = `The page picture didn't load: ${e.message}`; }
+    }
+  }
+  const rows = () => [...card.querySelectorAll("tbody tr[data-i]")].filter(tr => !tr.hidden);
+  card.querySelector("tbody").addEventListener("click", ev => {
+    const td = ev.target.closest("td"), tr = ev.target.closest("tr[data-i]");
+    if (!tr) return;
+    show(+tr.dataset.i, td ? cols[td.cellIndex] : null);
+  });
+  card.querySelector("tbody").addEventListener("keydown", ev => {
+    const tr = ev.target.closest("tr[data-i]");
+    if (!tr) return;
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); show(+tr.dataset.i, null); }
+    else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      const list = rows(), at = list.indexOf(tr), next = list[at + (ev.key === "ArrowDown" ? 1 : -1)];
+      if (next) { next.focus(); show(+next.dataset.i, null); }
+    }
+  });
 }
 
 $("schema").addEventListener("change", () => { $("scalewrap").style.display = ["takeoff", "markups"].includes($("schema").value) ? "" : "none"; });
@@ -461,7 +572,7 @@ $("go").onclick = async () => {
         renderMarkups(file.name, await readTakeoff(file, key, $("scale").value.trim(), "/v1/takeoff/markups"));
       } else {
         const result = await readOne(file, schema, key);
-        const entry = { name: file.name, schema, result };
+        const entry = { name: file.name, schema, result, file };
         parsed.push(entry);
         await render(entry);
       }
