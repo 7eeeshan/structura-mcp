@@ -30,7 +30,8 @@ Base URL: {BASE_URL}
 - POST /v1/takeoff/markups (same fields) -> markups already on the drawing from Bluebeam/Acrobat (counts, lengths, areas, by subject and colour, using each markup's calibration). Billed per page. POST /v1/export/xlsx/markups -> Excel (free)
 - POST /v1/export/xlsx {schema, document} -> Excel workbook with live totals; POST /v1/export/xlsx/compare [quotes] -> comparison workbook  (free)
 - POST /v1/keys {"email": "..."}  (free API key with trial pages)
-- GET  /v1/usage, POST /v1/credits/checkout {"pages": 500}
+- GET  /v1/usage, POST /v1/credits/checkout {"pages": 500}  (Stripe card checkout)
+- PayPal top-up (PayPal balance or debit/credit card): POST /v1/credits/paypal/order {"pages": 500} -> {order_id, approve_url}; open approve_url and pay; then POST /v1/credits/paypal/capture {"order_id": "..."} -> {status, pages_added, credit_balance_pages}. Capturing twice never adds pages twice. GET /v1/credits/paypal/config shows whether PayPal is on.
 
 ## Schemas
 
@@ -64,6 +65,8 @@ All errors are JSON: {"error": {"code", "message", "hint", "retryable", ...}}. F
 - too_many_pages / file_too_large: split the document.
 - invalid_api_key (401), account_suspended (403), payment_required / insufficient_credits / payment_not_settled (402): see payment_options.
 - invalid_payment_proof / payment_proof_reused: send a fresh succeeded PaymentIntent id.
+- use_paypal (400): Stripe checkout is off on this server; use the PayPal endpoints in `paypal`. paypal_disabled (503): PayPal isn't set up.
+- payment_not_approved (409): open approve_url and pay first. payment_declined / payment_not_completed (402): pay again with a new order. payment_amount_mismatch (409): contact support.
 - invalid_request (422): `fields` lists what to fix.
 
 ## Interpreting results

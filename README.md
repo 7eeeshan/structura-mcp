@@ -16,7 +16,7 @@ keeps cost of goods well under $0.01 per page while charging **$0.08 per parsed 
 | REST | `/v1/...`, OpenAPI at `/openapi.json`, docs at `/docs` |
 | Agent discovery | `/llms.txt`, `/openapi.json`, `/.well-known/mcp.json` |
 | Schemas | `boq`, `invoice`, `quote`, `spec_sheet` |
-| Billing | $0.08/page, prepaid credits, Stripe metered subscriptions, or `X-Payment-Proof` per request |
+| Billing | $0.08/page, prepaid credits (Stripe or PayPal), Stripe metered subscriptions, or `X-Payment-Proof` per request |
 
 ---
 
@@ -257,7 +257,11 @@ Listing copy:
 | `POST /v1/export/xlsx/compare` | – | Excel comparison of parsed quotes, one sheet per supplier |
 | `GET /v1/usage?month=YYYY-MM` | key | Pages, amount, cache hits, LLM pages, balance |
 | `POST /v1/credits/checkout` | key | Stripe Checkout URL for page credits |
+| `GET /v1/credits/paypal/config` | key | Whether PayPal is on, public client id, price, minimum pages |
+| `POST /v1/credits/paypal/order` | key | `{"pages": N}` -> PayPal `order_id` + `approve_url` (PayPal balance or card) |
+| `POST /v1/credits/paypal/capture` | key (same key as the order) | `{"order_id": ...}` -> `status`, `pages_added`, `credit_balance_pages`; credits once |
 | `POST /billing/stripe/webhook` | Stripe signature | Credits, suspension / reactivation |
+| `POST /billing/paypal/webhook` | PayPal signature | Credits paid orders whose buyer closed the tab |
 | `POST /admin/keys`, `/admin/keys/{id}/credits`, `GET /admin/breaker`, `POST /admin/breaker/reset` | `X-Admin-Token` | Operations |
 
 `output_format=csv` returns `text/csv` with `X-Structura-Confidence`, `X-Structura-Method`,
@@ -313,7 +317,13 @@ refunded. Re-parsing the same document + schema with the same key within 24h is 
    `identifier`) by a background reporter. Create a meter in the Stripe dashboard and attach a
    metered price of $0.08/unit to the customer's subscription. `invoice.payment_failed` /
    `customer.subscription.deleted` suspend the key; `invoice.paid` reactivates it.
-3. **`X-Payment-Proof`** (no account needed): a succeeded USD Stripe PaymentIntent id. It is
+3. **PayPal top-up** (for countries Stripe doesn't serve; PayPal's checkout also takes debit/credit
+   cards without a PayPal account): `POST /v1/credits/paypal/order {"pages": 500}` returns an
+   `approve_url`; after paying, `POST /v1/credits/paypal/capture {"order_id": ...}` adds the pages.
+   The upload page (`/app`) has a **Buy pages** box with PayPal's buttons. Pages are added only when
+   PayPal reports the capture `COMPLETED` for exactly the stored USD amount, and only once per order
+   (the webhook covers buyers who close the tab). Code: `src/billing/paypal.py`.
+4. **`X-Payment-Proof`** (no account needed): a succeeded USD Stripe PaymentIntent id. It is
    verified once with Stripe, converted to pages at $0.08, and can't be redeemed twice; unspent
    pages stay attached to that proof.
 
@@ -384,7 +394,7 @@ a sleep takes a few extra seconds while the container and Redis wake up.
 
 ## Getting paid
 
-All revenue is collected by **Stripe**: metered subscriptions report usage through Stripe
+Stripe and PayPal collect the money. With **Stripe**: metered subscriptions report usage through Stripe
 Metered Billing (Billing Meters, `STRIPE_METER_EVENT_NAME`), and prepaid credit top-ups and
 `X-Payment-Proof` payments are ordinary Stripe payments. Money lands in your Stripe balance and
 Stripe pays it out on its payout schedule.
@@ -399,10 +409,24 @@ Stripe pays it out on its payout schedule.
    (events: `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`,
    `customer.subscription.created/updated/deleted/resumed`).
 
-**PayPal:** Stripe does not pay out to PayPal. If you want the money in PayPal, either withdraw
-Stripe payouts to your bank and move them to PayPal from there, or replace the Stripe gateway
-(`StripeGateway` / `StripeReporter` in `src/billing/metering.py`) with a billing provider that
-supports PayPal.
+**PayPal (prepaid credits; works where Stripe isn't available):** money lands in your PayPal
+Business balance, which you withdraw to your bank from PayPal.
+
+1. In your PayPal **Business** account, open the developer dashboard
+   (<https://developer.paypal.com/dashboard/applications/live>), switch to **Live**, and create a
+   REST app. Copy its **Client ID** and **Secret**.
+2. In the app, add a webhook with URL `https://<your-domain>/billing/paypal/webhook` and the events
+   `PAYMENT.CAPTURE.COMPLETED` (required) and `CHECKOUT.ORDER.APPROVED` (recommended). Copy the
+   **Webhook ID** it shows.
+3. In Railway (service → **Variables**) set `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`,
+   `PAYPAL_WEBHOOK_ID` and `PAYPAL_ENV=live` (use `sandbox` with a Sandbox app's credentials to
+   test with fake money first). Railway redeploys with the new variables.
+4. Check `GET /v1/credits/paypal/config` with an API key returns `"enabled": true`, then buy a few
+   pages on `/app` to confirm.
+
+When Stripe isn't configured but PayPal is, `POST /v1/credits/checkout` answers `use_paypal` with the
+PayPal endpoints, and 402 `payment_options` list the PayPal top-up first. Refunds and chargebacks are
+logged but don't remove pages automatically; adjust with `POST /admin/keys/{id}/credits` if needed.
 
 ---
 
@@ -420,6 +444,8 @@ All settings are environment variables; see [`.env.example`](.env.example). The 
 | `STRUCTURA_PRICE_PER_PAGE_USD` | 0.08 | Revenue per page |
 | `STRUCTURA_MAX_LLM_COST_RATIO` | 0.25 | Breaker trips above this cost/revenue ratio |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_METER_EVENT_NAME` | – | Stripe integration |
+| `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID` | – | PayPal checkout for page credits (off while empty) |
+| `PAYPAL_ENV` | `live` | `live` or `sandbox`; `PAYPAL_API_BASE` overrides the API host |
 
 ---
 
@@ -436,6 +462,7 @@ structura-mcp/
 │   ├── config.py, services.py      settings, service container, parse orchestration
 │   ├── errors.py, documents.py     actionable errors, URL/base64 intake with SSRF guard
 │   ├── billing/metering.py         credits, payment proofs, usage, Stripe meters & webhooks
+│   ├── billing/paypal.py           PayPal orders, capture, webhook (prepaid credits)
 │   ├── billing/guardrails.py       margin circuit-breaker, spend caps
 │   ├── extractors/deterministic.py PyMuPDF + pdfplumber table & line-item parser
 │   ├── extractors/llm_fallback.py  schema-enforced LLM fallback (OpenAI-compatible / Anthropic)

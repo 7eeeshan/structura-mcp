@@ -10,6 +10,7 @@ from redis.asyncio import Redis
 
 from src.billing.guardrails import Guardrails
 from src.billing.metering import Account, BillingService, StripeGateway, StripeReporter
+from src.billing.paypal import PayPalService
 from src.config import Settings, get_settings
 from src.errors import AgentError, schema_suggestion
 from src.extractors.deterministic import ExtractionError, open_pdf, sha256_bytes
@@ -30,6 +31,7 @@ class Services:
     billing: BillingService
     pipeline: ExtractionPipeline
     reporter: StripeReporter
+    paypal: PayPalService
 
 
 _services: Services | None = None
@@ -37,14 +39,16 @@ _services: Services | None = None
 
 def build_services(settings: Settings | None = None, redis: Redis | None = None,
                    llm: StructuredLLM | None | Literal["auto"] = "auto",
-                   gateway: StripeGateway | None = None, proof_verifier: Any = None) -> Services:
+                   gateway: StripeGateway | None = None, proof_verifier: Any = None,
+                   paypal_transport: Any = None) -> Services:
     settings = settings or get_settings()
     redis = redis or Redis.from_url(settings.redis_url)
     guardrails = Guardrails(redis, settings)
     gateway = gateway or StripeGateway(settings)
     billing = BillingService(redis, settings, guardrails, gateway, proof_verifier)
     pipeline = ExtractionPipeline(redis, settings, guardrails, build_llm(settings) if llm == "auto" else llm)
-    return Services(settings, redis, guardrails, billing, pipeline, StripeReporter(redis, gateway, settings))
+    return Services(settings, redis, guardrails, billing, pipeline, StripeReporter(redis, gateway, settings),
+                    PayPalService(redis, settings, paypal_transport))
 
 
 def set_services(services: Services | None) -> None:

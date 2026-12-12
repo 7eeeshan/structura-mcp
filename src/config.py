@@ -73,6 +73,13 @@ class Settings(BaseSettings):
     )
     stripe_credit_cancel_url: str = Field("http://localhost:8000/", alias="STRIPE_CREDIT_CANCEL_URL")
 
+    # --- PayPal (prepaid page credits; PayPal's checkout also takes debit/credit cards) -----
+    paypal_client_id: str = Field("", alias="PAYPAL_CLIENT_ID")
+    paypal_client_secret: str = Field("", alias="PAYPAL_CLIENT_SECRET")
+    paypal_webhook_id: str = Field("", alias="PAYPAL_WEBHOOK_ID")
+    paypal_env: str = Field("live", alias="PAYPAL_ENV")  # live (default) | sandbox
+    paypal_api_base: str = Field("", alias="PAYPAL_API_BASE")  # optional override, e.g. for tests
+
     def default_llm_model(self) -> str:
         if self.llm_model:
             return self.llm_model
