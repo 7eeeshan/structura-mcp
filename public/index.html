@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1d211e">
+<meta name="theme-color" content="#1d4f9f">
 <title>StructuraMCP: read and check Bills of Quantities, quotes, invoices and drawings</title>
 <meta name="description" content="Turn Bills of Quantities, supplier quotes, invoices, spec sheets and drawings into checked Excel, CSV or JSON. Compare bill revisions and quotes. REST API and MCP server. {FREE_TRIAL_PAGES} free pages, then ${PRICE_PER_PAGE} per page.">
 <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
@@ -251,6 +251,142 @@
     .tbl table { font-size:10.5px; } .tbl th, .tbl td { padding:4px 4px; }
     .steps-cap li { min-width:45%; }
   }
+
+  /* ===== Colourful classic: De Stijl primaries (red, yellow, blue, black) on cream paper ===== */
+  :root {
+    --paper:#f6f0e3; --paper-2:#eee6d4; --card:#fffaf0; --ink:#151412; --ink-2:#4f4a40; --rule:#cfc3ab; --rule-2:#8f846f;
+    --red:#d33a2c; --red-2:#b72e21; --yellow:#f3c22f; --yellow-soft:#fbe7a2; --blue:#1d4f9f; --blue-2:#163e7e; --blue-ink:#c9d6ee;
+    --oxblood:var(--red); --oxblood-2:var(--red-2); --brass:var(--yellow); --brass-2:var(--yellow); --marker:var(--yellow); --marker-soft:var(--yellow-soft);
+    --cream:#f8f2e4; --cream-2:#c9d6ee;
+    --strip:linear-gradient(90deg, var(--red) 0 21%, var(--ink) 21% calc(21% + 6px), var(--card) calc(21% + 6px) 47%, var(--ink) 47% calc(47% + 6px),
+            var(--yellow) calc(47% + 6px) 60%, var(--ink) 60% calc(60% + 6px), var(--blue) calc(60% + 6px) 83%, var(--ink) 83% calc(83% + 6px), var(--card) calc(83% + 6px));
+  }
+  a { color:var(--blue); }
+  :focus-visible { outline-color:var(--red); }
+
+  /* Header: blue glass over the hero, cream paper with a black rule once scrolled */
+  .nav { background-color:rgba(29,79,159,.86); border-bottom:1px solid rgba(243,194,47,.4); }
+  .nav.solid { background-color:rgba(246,240,227,.97); border-bottom:4px solid var(--ink); }
+  .logo b { border:0; transform:none; width:16px; height:16px; box-shadow:none;
+            background:linear-gradient(90deg, var(--red) 0 50%, var(--yellow) 50%) top/100% 50% no-repeat, linear-gradient(90deg, var(--blue) 0 50%, var(--card) 50%) bottom/100% 50% no-repeat;
+            outline:2px solid var(--ink); outline-offset:0; }
+  .nav .btn { background:var(--yellow); border-color:var(--ink); color:var(--ink); }
+  .nav .btn:hover { background:#f7d25e; }
+  .btn { border-radius:0; box-shadow:4px 4px 0 var(--ink); border:2px solid var(--ink); transition:transform .12s, box-shadow .12s, background .15s; }
+  .btn:hover { transform:translate(-1px,-1px); box-shadow:5px 5px 0 var(--ink); }
+  .btn:active { transform:translate(3px,3px); box-shadow:1px 1px 0 var(--ink); }
+  .btn.mark { background:var(--red); border-color:var(--ink); color:#fff8ee; box-shadow:4px 4px 0 var(--ink); }
+  .btn.light { box-shadow:none; }
+
+  /* Hero: Mondrian blue, with a ledger of real bill lines written large and faint behind it */
+  .hero { background-color:var(--blue); background-image:radial-gradient(60% 70% at 70% 40%, rgba(255,255,255,.08), transparent 70%), var(--grain-light); }
+  .hero::before { border-color:rgba(243,194,47,.55); outline-color:rgba(243,194,47,.22); }
+  .hero::after { content:""; position:absolute; left:0; right:0; bottom:0; height:16px; background:var(--strip); border-top:5px solid var(--ink); }
+  .ledger { position:absolute; inset:66px 0 0; overflow:hidden; pointer-events:none; user-select:none; }
+  .ledger p { margin:0; white-space:nowrap; font:italic 400 clamp(44px,6.4vw,104px)/1.12 var(--body); color:rgba(255,255,255,.07); transform:rotate(-5deg) translateX(-4%); }
+  .ledger p:nth-child(even) { transform:rotate(-5deg) translateX(-14%); }
+  .ledger p b { font-weight:400; color:rgba(243,194,47,.2); }
+  .hero .lead { color:var(--blue-ink); }
+  .hero .lead::first-letter { color:var(--yellow); }
+  .fine { color:var(--blue-ink); }
+  .add { border:3px solid var(--ink); border-radius:0; box-shadow:8px 8px 0 var(--ink); }
+  .add::before { content:""; position:absolute; left:-3px; right:-3px; top:-3px; height:10px; background:var(--strip); border-bottom:3px solid var(--ink); }
+  .add { padding-top:30px; }
+  .add.over { background-color:var(--yellow-soft); border-color:var(--ink); }
+  .types span { border-radius:0; border-color:var(--ink); }
+  .types label:nth-child(2) input:checked + span { background:var(--red); border-color:var(--ink); color:#fff8ee; }
+  .types label:nth-child(3) input:checked + span { background:var(--yellow); border-color:var(--ink); color:var(--ink); }
+  .types label:nth-child(4) input:checked + span { background:var(--blue); border-color:var(--ink); color:#fff8ee; }
+  .types label:nth-child(5) input:checked + span { background:var(--ink); color:var(--card); }
+  .types label:nth-child(6) input:checked + span { background:var(--red); border-color:var(--ink); color:#fff8ee; }
+  .types label:nth-child(7) input:checked + span { background:var(--yellow); border-color:var(--ink); color:var(--ink); }
+  .steps-cap li { color:var(--blue-ink); border-top-color:rgba(243,194,47,.4); }
+  .steps-cap li::before { color:var(--yellow); }
+  .steps-cap li.on { color:var(--cream); border-top:4px solid var(--yellow); padding-top:6px; }
+  .play { border-color:rgba(243,194,47,.7); border-radius:0; }
+  .play:hover { background:rgba(243,194,47,.18); }
+  .pdf, .tbl, .xls { border-radius:0; }
+  .tbl { border:2px solid var(--ink); box-shadow:10px 10px 0 rgba(21,20,18,.85); }
+  .xls { border:2px solid var(--ink); }
+  .tbl .flag { border-radius:0; background:var(--red); box-shadow:4px 4px 0 var(--ink); }
+  [data-step="3"] .tbl tr.hl td, [data-step="4"] .tbl tr.hl td { background:var(--yellow-soft); box-shadow:inset 0 -2px 0 var(--red); }
+
+  /* Sections: each opens with a small Mondrian block instead of a fleuron, and some carry words as wallpaper */
+  section > .wrap { position:relative; z-index:1; }
+  section > .wrap > h2::before { content:""; width:44px; height:12px; margin-bottom:20px;
+    background:linear-gradient(90deg, var(--red) 0 33%, var(--ink) 33% calc(33% + 3px), var(--yellow) calc(33% + 3px) 66%, var(--ink) 66% calc(66% + 3px), var(--blue) calc(66% + 3px)); outline:3px solid var(--ink); }
+  section.dark h2::before, section.band h2::before { outline-color:var(--cream); }
+  section.print { padding-top:116px; }
+  section.print::before, section.dusk::before { content:""; position:absolute; left:0; right:0; top:0; height:16px; background:var(--strip); border-bottom:5px solid var(--ink); }
+  section.dusk { padding-top:116px; }
+  .wallpaper { position:absolute; inset:0; overflow:hidden; pointer-events:none; user-select:none; z-index:0; }
+  .wallpaper span { position:absolute; white-space:nowrap; font:italic 400 clamp(80px,13vw,220px)/1 var(--body); letter-spacing:-.02em; }
+
+  /* Agent section: near-black, with the result's field names as wallpaper */
+  section.dark { background-color:var(--ink); background-image:var(--grain-light); }
+  section.dark .wallpaper span { color:transparent; -webkit-text-stroke:1px rgba(243,194,47,.16); }
+  section.dark .intro { color:#cfc7b6; }
+  section.dark pre { background:#0c0b0a; border:3px solid var(--yellow); outline:0; box-shadow:10px 10px 0 var(--blue); border-radius:0; }
+
+  /* Comparison: blue header, our column tinted yellow */
+  .tablewrap { border:3px solid var(--ink); outline:0; margin:0; border-radius:0; box-shadow:10px 10px 0 var(--blue); background:var(--card); }
+  .vs tr:first-child th { background:var(--blue); color:var(--cream); border-bottom:3px solid var(--ink); font-style:normal; font-size:15px; }
+  .vs tr:first-child th:nth-child(2) { background:var(--yellow); color:var(--ink); }
+  .vs th:nth-child(2), .vs td:nth-child(2) { background:rgba(243,194,47,.16); }
+
+  /* Benchmark band: red, with the core sum written as outline wallpaper */
+  section.band { background-color:var(--red); background-image:var(--grain-light); color:#fff8ee; }
+  section.band .intro { color:#ffe4d8; }
+  section.band .wallpaper span { color:transparent; -webkit-text-stroke:1.5px rgba(255,248,238,.22); }
+  .figures div { border-top:5px solid var(--ink); }
+  .figures strong { color:#fff8ee; text-shadow:5px 5px 0 var(--ink); }
+  .figures span { color:#ffe4d8; }
+
+  /* Pricing: yellow field, cream card with a thick black frame */
+  section.dusk { background-color:var(--yellow); }
+  section.dusk .intro { color:#3d3520; }
+  section.dusk .wallpaper span { color:rgba(21,20,18,.07); }
+  .price { border:4px solid var(--ink); outline:0; margin:0; border-radius:0; box-shadow:12px 12px 0 var(--ink); }
+  .price > div + div { border-left:4px solid var(--ink); background:var(--paper-2); }
+  .big { color:var(--red); }
+  input { border-radius:0; border-color:var(--ink); }
+  input:focus { box-shadow:0 0 0 3px rgba(29,79,159,.35); border-color:var(--blue); }
+
+  /* Features: a Mondrian composition. Black gutters, a coloured head on each job */
+  .jobs { gap:8px; background:var(--ink); border:8px solid var(--ink); }
+  .job { border:0; outline:0; border-radius:0; padding:0 24px 10px; background:var(--card) var(--grain); }
+  .job h3 { margin:0 -24px 20px; padding:22px 24px 18px; border-bottom:6px solid var(--ink); }
+  .job:nth-child(1) h3 { background:var(--red); color:#fff8ee; }
+  .job:nth-child(2) h3 { background:var(--yellow); color:var(--ink); }
+  .job:nth-child(3) h3 { background:var(--blue); color:#fff8ee; }
+  .job:nth-child(4) h3 { background:var(--card); color:var(--ink); }
+  .iso i { border-color:var(--ink); }
+  .job:nth-child(1) .iso i:nth-child(3) { background:var(--yellow); } .job:nth-child(2) .iso i:nth-child(3) { background:var(--blue); }
+  .job:nth-child(3) .iso i:nth-child(3) { background:var(--red); } .job:nth-child(4) .iso i:nth-child(3) { background:var(--ink); }
+  .new { color:var(--card); background:var(--red); border-color:var(--red); border-radius:0; font-style:normal; }
+
+  /* Steps: each number set in its own primary block */
+  ol.steps li { border-top:4px solid var(--ink); padding-top:18px; }
+  ol.steps li::before { display:inline-grid; place-items:center; width:58px; height:58px; margin-bottom:14px; font-size:36px; color:#fff8ee; background:var(--red); border:3px solid var(--ink); box-shadow:4px 4px 0 var(--ink); }
+  ol.steps li:nth-child(2)::before { background:var(--blue); }
+  ol.steps li:nth-child(3)::before { background:var(--yellow); color:var(--ink); }
+  .keybox { border:3px solid var(--ink); border-radius:0; background:var(--yellow-soft); box-shadow:6px 6px 0 var(--ink); }
+  .tabs button { border-radius:0; border-color:var(--ink); }
+  .tabs button[aria-selected="true"] { background:var(--blue); border-color:var(--blue); color:var(--cream); }
+  pre { border-radius:0; }
+
+  summary::marker { color:var(--red); }
+  details:last-of-type { border-bottom:4px solid var(--ink); }
+
+  footer { position:relative; background-color:var(--ink); background-image:var(--grain-light); border-top:0; padding-top:60px; color:#cfc7b6; }
+  footer::before { content:""; position:absolute; left:0; right:0; top:0; height:16px; background:var(--strip); border-bottom:5px solid var(--ink); }
+  footer a { color:var(--yellow); }
+
+  @media (max-width:620px) {
+    .ledger p { font-size:40px; }
+    .jobs { border-width:6px; gap:6px; }
+    .wallpaper span { font-size:72px; }
+  }
 </style>
 </head>
 <body>
@@ -265,6 +401,14 @@
 </header>
 
 <div class="hero">
+  <div class="ledger" aria-hidden="true">
+    <p>Item &nbsp;Description &nbsp;Qty &nbsp;Rate &nbsp;Amount</p>
+    <p>A1.1 Excavation 420 &times; 3.250 = 1,365.000</p>
+    <p>A1.2 Blinding 180 &times; 4.800 = 864.000</p>
+    <p>A1.3 Footings 64 &times; 58.500 = <b>3,744.000</b></p>
+    <p>B2.1 Blockwork 1,240 &times; 2.150 = 2,666.000</p>
+    <p>Carried to summary &nbsp;quantity &times; rate = amount</p>
+  </div>
   <div class="wrap">
     <div>
       <h1>Your bills, quotes and drawings, read and checked line by line.</h1>
@@ -390,6 +534,7 @@
 </section>
 
 <section class="dark">
+  <div class="wallpaper" aria-hidden="true"><span style="top:6%;left:-2%">arithmetic_ok</span><span style="bottom:4%;right:-4%">totals_reconcile</span></div>
   <div class="wrap split">
     <div>
       <h2>Answers your agent can act on.</h2>
@@ -432,6 +577,7 @@
 </section>
 
 <section class="band">
+  <div class="wallpaper" aria-hidden="true"><span style="top:8%;left:-3%">quantity &times; rate</span><span style="bottom:2%;right:-3%">= amount</span></div>
   <div class="wrap">
     <h2>Measured on drawings it had never seen.</h2>
     <p class="intro">We tested the scanned-drawing reader on 100 generated floor plans that were kept out of tuning. You can rerun the test from the open benchmark script.</p>
@@ -444,6 +590,7 @@
 </section>
 
 <section id="pricing" class="dusk">
+  <div class="wallpaper" aria-hidden="true"><span style="top:14%;right:-2%">per page</span><span style="bottom:2%;left:-2%">no subscription</span></div>
   <div class="wrap">
     <h2>Pay for the pages you read. Nothing else.</h2>
     <p class="intro">Start with {FREE_TRIAL_PAGES} free pages. After that, buy pages when you need them with PayPal or a debit or credit card. No subscription.</p>
