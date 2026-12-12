@@ -222,6 +222,16 @@ def test_landing_page_buys_with_paypal_first_and_offers_key_saving(client):
     assert "Smallest order is 100 pages ($8.00)" in page  # 100 x the pinned test price
 
 
+def test_landing_page_add_files_box_hands_files_to_the_app(client):
+    page = client.get("/", headers={"Accept": "text/html"}).text
+    assert 'id="add-files"' in page and 'name="doctype"' in page and 'id="stage"' in page
+    for schema in ("boq", "quote", "invoice", "spec_sheet", "takeoff", "markups"):
+        assert f'value="{schema}"' in page
+    assert 'indexedDB.open("structura", 1)' in page and "/app#from-home" in page
+    app = client.get("/app").text
+    assert 'indexedDB.open("structura", 1)' in app and "from the home page" in app
+
+
 def test_browser_app_offers_free_key_signup(client):
     page = client.get("/app").text
     assert 'id="signupform"' in page and "/v1/keys" in page
