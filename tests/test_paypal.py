@@ -97,6 +97,8 @@ def _settings(tmp_path, **paypal: str) -> Settings:
         STRUCTURA_FAILURE_LOG=str(tmp_path / "failed.jsonl"),
         STRUCTURA_PUBLIC_BASE_URL="https://structura.test",
         STRIPE_WEBHOOK_SECRET="whsec_test",
+        STRUCTURA_PRICE_PER_PAGE_USD=0.08,
+        STRUCTURA_FREE_TRIAL_PAGES=0,
         **paypal,
     )
 
@@ -158,7 +160,7 @@ def test_config_requires_key_and_exposes_only_public_id(client):
     key = new_key(client)
     cfg = client.get("/v1/credits/paypal/config", headers=key["headers"]).json()
     assert cfg == {"enabled": True, "client_id": "test-client-id", "sandbox": True, "currency": "USD",
-                   "price_per_page_usd": 0.08, "min_pages": 10, "max_pages": 100_000}
+                   "price_per_page_usd": 0.08, "min_pages": 100, "max_pages": 100_000}
     assert "test-client-secret" not in json.dumps(cfg)
 
 
@@ -187,6 +189,11 @@ def test_order_then_capture_credits_once(client, paypal):
     assert webhook(client, paypal.capture_event(order["order_id"])).json() == {"result": "already_credited"}
     assert balance(client, key) == 505
     assert paypal.token_calls == 1  # OAuth token is cached
+    receipts = client.get("/v1/credits/purchases", headers=key["headers"]).json()
+    assert len(receipts["purchases"]) == 1  # one receipt, even after the repeat capture and webhook
+    assert {k: receipts["purchases"][0][k] for k in ("provider", "order_id", "pages", "amount", "currency")} == {
+        "provider": "paypal", "order_id": order["order_id"], "pages": 500, "amount": "40.00", "currency": "USD"}
+    assert receipts["credit_balance_pages"] == 505
 
 
 def test_capture_by_another_key_is_404(client):
@@ -294,7 +301,10 @@ def test_disabled_returns_503(tmp_path, paypal):
 
 def test_order_validation(client):
     key = new_key(client)
-    assert client.post("/v1/credits/paypal/order", json={"pages": 5}, headers=key["headers"]).status_code == 422
+    assert client.post("/v1/credits/paypal/order", json={"pages": 0}, headers=key["headers"]).status_code == 422
+    small = client.post("/v1/credits/paypal/order", json={"pages": 50}, headers=key["headers"])
+    assert small.status_code == 200, small.text
+    assert small.json()["pages"] == 100 and small.json()["amount_usd"] == "8.00" and "rounded up" in small.json()["notice"]
     assert client.post("/v1/credits/paypal/order", json={"pages": 100}).status_code == 401
 
 

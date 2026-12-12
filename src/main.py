@@ -16,13 +16,15 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import csv
+import io
 import json
 import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastmcp.utilities.lifespan import combine_lifespans
@@ -117,12 +119,55 @@ class ExportRequest(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class BatchFile(BaseModel):
+    name: str = Field(..., max_length=200, description="File name to show in the workbook")
+    schema_name: str = Field(..., alias="schema", description="boq | invoice | quote | spec_sheet")
+    document: dict[str, Any] = Field(..., description="The 'document' object returned by /v1/parse")
+
+    model_config = {"populate_by_name": True}
+
+
+class BatchExportRequest(BaseModel):
+    files: list[BatchFile] = Field(..., min_length=1, max_length=50)
+
+
+class BoqDiffRequest(BaseModel):
+    old: dict[str, Any] = Field(..., description="Earlier 'boq' document from /v1/parse")
+    new: dict[str, Any] = Field(..., description="Later 'boq' document from /v1/parse")
+
+
+class QuoteCheckRequest(BaseModel):
+    boq: dict[str, Any] = Field(..., description="The 'boq' document from /v1/parse")
+    quote: dict[str, Any] = Field(..., description="The supplier's 'quote' document from /v1/parse")
+
+
+class CustomColumn(BaseModel):
+    field: str = Field(..., max_length=80, description="A field from GET /v1/schemas/{name}/columns")
+    label: str | None = Field(None, max_length=80, description="Column heading to use instead of the default")
+
+
+class CustomDocument(BaseModel):
+    name: str = Field("document", max_length=200)
+    document: dict[str, Any]
+
+
+class CustomExportRequest(BaseModel):
+    schema_name: str = Field(..., alias="schema", description="boq | invoice | quote | spec_sheet")
+    documents: list[CustomDocument] = Field(..., min_length=1, max_length=50)
+    columns: list[CustomColumn] = Field(..., min_length=1, max_length=40)
+    format: Literal["csv", "xlsx", "json"] = "xlsx"
+
+    model_config = {"populate_by_name": True}
+
+
 class CheckoutRequest(BaseModel):
-    pages: int = Field(..., ge=10, le=1_000_000, description="Number of page credits to buy")
+    pages: int = Field(..., ge=1, le=1_000_000,
+                       description="Number of page credits to buy; fewer than 100 is rounded up to 100")
 
 
 class PayPalOrderRequest(BaseModel):
-    pages: int = Field(..., ge=10, le=100_000, description="Number of page credits to buy")
+    pages: int = Field(..., ge=1, le=100_000,
+                       description="Number of page credits to buy; fewer than 100 is rounded up to 100")
 
 
 class PayPalCaptureRequest(BaseModel):
@@ -190,7 +235,7 @@ def create_app(services: Services | None = None) -> FastAPI:
         title="StructuraMCP",
         version="1.0.0",
         summary="PDF Bills of Quantities, quotes, invoices and spec sheets to schema-strict JSON/CSV.",
-        description="Pay-per-page ($0.08) extraction API with a Model Context Protocol endpoint at /mcp. "
+        description="Pay-per-page ($0.03) extraction API with a Model Context Protocol endpoint at /mcp. "
                     "Agents: read /llms.txt first.",
         lifespan=combine_lifespans(app_lifespan, mcp_app.lifespan),
     )
@@ -217,9 +262,13 @@ def create_app(services: Services | None = None) -> FastAPI:
     def _render_public(name: str) -> str:
         text = (ROOT / "public" / name).read_text(encoding="utf-8")
         svc = get_services().settings
+        from src.billing.paypal import MIN_PAGES
+
         return text.replace("{BASE_URL}", svc.public_base_url.rstrip("/")).replace(
             "{PRICE_PER_PAGE}", f"{svc.price_per_page_usd:.2f}").replace(
-            "{FREE_TRIAL_PAGES}", str(svc.free_trial_pages))
+            "{FREE_TRIAL_PAGES}", str(svc.free_trial_pages)).replace(
+            "{MIN_PAGES}", str(MIN_PAGES)).replace(
+            "{MIN_ORDER_USD}", f"{MIN_PAGES * svc.price_per_page_usd:.2f}")
 
     @app.get("/", tags=["discovery"], response_model=None)
     async def root(request: Request) -> dict[str, Any] | HTMLResponse:
@@ -423,6 +472,24 @@ def create_app(services: Services | None = None) -> FastAPI:
         return Response(document_to_xlsx(spec, model), media_type=xlsx_type,
                         headers={"Content-Disposition": f'attachment; filename="structura-{spec.name}.xlsx"'})
 
+    @app.post("/v1/export/xlsx/batch", tags=["export"],
+              summary="One Excel workbook for several parsed documents (free)",
+              response_class=Response, responses={200: {"content": {xlsx_type: {}}}})
+    async def export_batch_xlsx(body: BatchExportRequest) -> Response:
+        from src.exports.xlsx_export import batch_to_xlsx
+
+        files = []
+        for f in body.files:
+            spec = resolve_schema(f.schema_name)
+            if spec is None or spec.name not in ("boq", "quote", "invoice", "spec_sheet"):
+                raise AgentError("unsupported_schema", f"'{f.schema_name}' can't go in a combined workbook.",
+                                 "Use boq, quote, invoice or spec_sheet documents.")
+            model = _validated(spec.root_model, f.document,
+                               f"Send the 'document' object returned for schema={spec.name} ({f.name}).")
+            files.append((f.name, spec, model.model_dump(mode="json")))
+        return Response(batch_to_xlsx(files), media_type=xlsx_type,
+                        headers={"Content-Disposition": 'attachment; filename="structura-documents.xlsx"'})
+
     @app.post("/v1/export/xlsx/compare", tags=["export"], summary="Excel comparison of parsed supplier quotes (free)",
               response_class=Response, responses={200: {"content": {xlsx_type: {}}}})
     async def export_comparison_xlsx(quotes: list[dict[str, Any]]) -> Response:
@@ -454,6 +521,86 @@ def create_app(services: Services | None = None) -> FastAPI:
             raise AgentError("invalid_request", "This isn't a takeoff result.", "Send the JSON returned by /v1/takeoff.")
         return Response(takeoff_to_xlsx(result), media_type=xlsx_type,
                         headers={"Content-Disposition": 'attachment; filename="drawing-takeoff.xlsx"'})
+
+    def _boq_model(doc: dict[str, Any], which: str) -> Any:
+        from src.schemas.boq import BillOfQuantities
+
+        return _validated(BillOfQuantities, doc, f"Send the 'document' returned for schema=boq as '{which}'.")
+
+    @app.post("/v1/compare/boq", tags=["validate"], summary="What changed between two versions of a bill (free)")
+    async def compare_boq_route(body: BoqDiffRequest) -> dict[str, Any]:
+        from src.compare import diff_boq
+
+        return diff_boq(_boq_model(body.old, "old"), _boq_model(body.new, "new"))
+
+    @app.post("/v1/export/xlsx/boq-diff", tags=["export"], summary="Excel of what changed between two bills (free)",
+              response_class=Response, responses={200: {"content": {xlsx_type: {}}}})
+    async def export_boq_diff(body: BoqDiffRequest) -> Response:
+        from src.compare import diff_boq
+        from src.exports.xlsx_export import boq_diff_to_xlsx
+
+        result = diff_boq(_boq_model(body.old, "old"), _boq_model(body.new, "new"))
+        return Response(boq_diff_to_xlsx(result), media_type=xlsx_type,
+                        headers={"Content-Disposition": 'attachment; filename="bill-changes.xlsx"'})
+
+    def _quote_check(body: QuoteCheckRequest) -> dict[str, Any]:
+        from src.compare import quote_against_boq
+        from src.schemas.quote import SupplierQuote
+
+        quote = _validated(SupplierQuote, body.quote, "Send the 'document' returned for schema=quote as 'quote'.")
+        return quote_against_boq(_boq_model(body.boq, "boq"), quote)
+
+    @app.post("/v1/compare/quote-vs-boq", tags=["validate"], summary="Check a supplier quote against the bill (free)")
+    async def quote_vs_boq_route(body: QuoteCheckRequest) -> dict[str, Any]:
+        return _quote_check(body)
+
+    @app.post("/v1/export/xlsx/quote-vs-boq", tags=["export"], summary="Excel of a quote checked against the bill (free)",
+              response_class=Response, responses={200: {"content": {xlsx_type: {}}}})
+    async def export_quote_vs_boq(body: QuoteCheckRequest) -> Response:
+        from src.exports.xlsx_export import quote_check_to_xlsx
+
+        return Response(quote_check_to_xlsx(_quote_check(body)), media_type=xlsx_type,
+                        headers={"Content-Disposition": 'attachment; filename="quote-check.xlsx"'})
+
+    def _spec_or_error(name: str) -> Any:
+        spec = resolve_schema(name)
+        if spec is None or spec.name not in ("boq", "quote", "invoice", "spec_sheet"):
+            raise AgentError("unsupported_schema", f"'{name}' has no line table to pick columns from.",
+                             "Use boq, quote, invoice or spec_sheet.", status=404)
+        return spec
+
+    @app.get("/v1/schemas/{name}/columns", tags=["schemas"], summary="Columns you can pick for a custom table")
+    async def schema_columns(name: str) -> dict[str, Any]:
+        from src.exports.custom import available_columns
+
+        spec = _spec_or_error(name)
+        return {"schema": spec.name, "columns": available_columns(spec)}
+
+    @app.post("/v1/export/custom", tags=["export"], response_model=None,
+              summary="Your own columns, in your order and names, for one or many documents (free)")
+    async def export_custom(body: CustomExportRequest) -> Response | dict[str, Any]:
+        from src.exports.custom import build_table
+        from src.exports.xlsx_export import custom_to_xlsx
+
+        spec = _spec_or_error(body.schema_name)
+        docs = [(d.name, _validated(spec.root_model, d.document,
+                                    f"Send the 'document' returned for schema={spec.name} ({d.name}).").model_dump(mode="json"))
+                for d in body.documents]
+        try:
+            headers, rows = build_table(spec, docs, [c.model_dump() for c in body.columns])
+        except ValueError as exc:
+            raise AgentError("invalid_request", str(exc), f"GET /v1/schemas/{spec.name}/columns lists the fields.") from exc
+        if body.format == "json":
+            return {"columns": headers, "rows": rows}
+        if body.format == "csv":
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow(headers)
+            writer.writerows([["" if v is None else v for v in r] for r in rows])
+            return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                            headers={"Content-Disposition": 'attachment; filename="structura-table.csv"'})
+        return Response(custom_to_xlsx("Your table", headers, rows), media_type=xlsx_type,
+                        headers={"Content-Disposition": 'attachment; filename="structura-table.xlsx"'})
 
     @app.post("/v1/compare/quotes", tags=["validate"], summary="Compare parsed supplier quotes (free)")
     async def compare_quotes_route(quotes: list[dict[str, Any]]) -> dict[str, Any]:
@@ -495,25 +642,41 @@ def create_app(services: Services | None = None) -> FastAPI:
                     svc: Services = Depends(services_dep)) -> dict[str, Any]:
         return await svc.billing.usage(account, month)
 
+    @app.get("/v1/usage/history", tags=["billing"], summary="Pages and spend for recent months")
+    async def usage_history(months: int = Query(6, ge=1, le=24), account: Account = Depends(keyed_account),
+                            svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return await svc.billing.usage_history(account, months)
+
+    @app.get("/v1/credits/purchases", tags=["billing"], summary="Receipts: every page purchase on this key")
+    async def credit_purchases(account: Account = Depends(keyed_account),
+                               svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return await svc.billing.purchases(account)
+
     @app.post("/v1/credits/checkout", tags=["billing"], summary="Create a Stripe Checkout link to buy page credits")
     async def credits_checkout(body: CheckoutRequest, account: Account = Depends(keyed_account),
                                svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        from src.billing.paypal import MIN_PAGES
+
+        pages = max(body.pages, MIN_PAGES)
         try:
-            url = await svc.billing.gateway.create_credit_checkout(account.key_id, body.pages)
+            url = await svc.billing.gateway.create_credit_checkout(account.key_id, pages)
         except BillingError as exc:
             if exc.code != "payments_unavailable" or not svc.paypal.enabled:
                 raise
             base = svc.settings.public_base_url.rstrip("/")
             raise AgentError(
                 "use_paypal", "Card checkout through Stripe is not available on this server; pay with PayPal instead.",
-                f"POST {base}/v1/credits/paypal/order {{\"pages\": {body.pages}}}, open approve_url and pay with "
+                f"POST {base}/v1/credits/paypal/order {{\"pages\": {pages}}}, open approve_url and pay with "
                 f"PayPal or a debit/credit card, then POST {base}/v1/credits/paypal/capture {{\"order_id\": \"...\"}}.",
                 status=400,
                 paypal={"config": f"{base}/v1/credits/paypal/config", "order": f"{base}/v1/credits/paypal/order",
                         "capture": f"{base}/v1/credits/paypal/capture"},
             ) from exc
-        return {"checkout_url": url, "pages": body.pages,
-                "amount_usd": round(body.pages * svc.settings.price_per_page_usd, 2)}
+        out: dict[str, Any] = {"checkout_url": url, "pages": pages,
+                               "amount_usd": round(pages * svc.settings.price_per_page_usd, 2)}
+        if body.pages < pages:
+            out["notice"] = f"The smallest order is {MIN_PAGES} pages, so {body.pages} was rounded up to {MIN_PAGES}."
+        return out
 
     @app.get("/v1/credits/paypal/config", tags=["billing"],
              summary="PayPal checkout settings (public client id, price, minimum pages)")

@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     anthropic_base_url: str = Field("", alias="ANTHROPIC_BASE_URL")
 
     # --- Pricing & guardrails -----------------------------------------------
-    price_per_page_usd: float = Field(0.08, alias="STRUCTURA_PRICE_PER_PAGE_USD")
+    price_per_page_usd: float = Field(0.03, alias="STRUCTURA_PRICE_PER_PAGE_USD")
     cogs_target_per_page_usd: float = Field(0.01, alias="STRUCTURA_COGS_TARGET_PER_PAGE_USD")
     max_llm_cost_ratio: float = Field(0.25, alias="STRUCTURA_MAX_LLM_COST_RATIO")
     breaker_window_s: int = Field(3600, alias="STRUCTURA_BREAKER_WINDOW_S")
@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     breaker_min_revenue_usd: float = Field(1.0, alias="STRUCTURA_BREAKER_MIN_REVENUE_USD")
     default_monthly_llm_cap_usd: float = Field(25.0, alias="STRUCTURA_DEFAULT_MONTHLY_LLM_CAP_USD")
     # Self-serve signup (POST /v1/keys): free pages per new key, and abuse limits.
-    free_trial_pages: int = Field(0, alias="STRUCTURA_FREE_TRIAL_PAGES")
+    free_trial_pages: int = Field(25, alias="STRUCTURA_FREE_TRIAL_PAGES")
     signup_per_ip_per_day: int = Field(3, alias="STRUCTURA_SIGNUP_PER_IP_PER_DAY")
     signup_global_per_day: int = Field(200, alias="STRUCTURA_SIGNUP_GLOBAL_PER_DAY")
     # Sleep-friendly mode for serverless hosts (e.g. Railway Free): no background loops, and

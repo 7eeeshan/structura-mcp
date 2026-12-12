@@ -10,7 +10,7 @@ Billing modes (per API key, field ``plan``):
 
 Agents without an API key can pay per request with ``X-Payment-Proof: pi_...`` (a
 succeeded Stripe PaymentIntent). The proof is verified once with Stripe, converted
-to a page balance at $0.08/page and is single-use per PaymentIntent (replay safe);
+to a page balance at $0.03/page and is single-use per PaymentIntent (replay safe);
 any unspent pages stay attached to that proof for later calls.
 
 Every charge records revenue in the margin circuit-breaker and the per-key monthly
@@ -82,6 +82,19 @@ class PaymentRequired(BillingError):
 
 class Forbidden(BillingError):
     status_code = 403
+
+
+PURCHASES_KEPT = 200
+
+
+async def record_purchase(redis: Any, key_id: str, provider: str, order_id: str, pages: int, amount: str,
+                          currency: str) -> None:
+    """Keeps a receipt line for each credited payment (newest first, last 200)."""
+    line = json.dumps({"at": datetime.now(UTC).isoformat(timespec="seconds"), "provider": provider,
+                       "order_id": order_id, "pages": pages, "amount": amount, "currency": currency})
+    key = f"{PREFIX}purchases:{key_id}"
+    await redis.lpush(key, line)
+    await redis.ltrim(key, 0, PURCHASES_KEPT - 1)
 
 
 @dataclass
@@ -426,6 +439,38 @@ class BillingService:
             "price_per_page_usd": self.settings.price_per_page_usd,
         }
 
+    async def usage_history(self, account: Account, months: int = 6) -> dict[str, Any]:
+        """Pages billed, free repeats and spend for the last ``months`` calendar months, newest first."""
+        now = datetime.now(UTC)
+        year, month = now.year, now.month
+        keys = []
+        for _ in range(months):
+            keys.append(f"{year:04d}-{month:02d}")
+            year, month = (year, month - 1) if month > 1 else (year - 1, 12)
+        pipe = self.redis.pipeline()
+        for k in keys:
+            pipe.hgetall(f"{PREFIX}usage:{account.key_id}:{k}")
+        rows = []
+        for k, raw in zip(keys, await pipe.execute(), strict=True):
+            data = {(a.decode() if isinstance(a, bytes) else a): int(v) for a, v in (raw or {}).items()}
+            rows.append({"month": k, "requests": data.get("requests", 0), "pages_billed": data.get("pages", 0),
+                         "free_repeats": data.get("free_repeats", 0),
+                         "amount_usd": round(data.get("revenue_micro_usd", 0) / MICRO, 2)})
+        return {"months": rows,
+                "credit_balance_pages": await self.balance(account) if account.plan != "metered" else None,
+                "price_per_page_usd": self.settings.price_per_page_usd}
+
+    # -- Receipts --------------------------------------------------------------------------
+    async def record_purchase(self, key_id: str, provider: str, order_id: str, pages: int, amount: str,
+                              currency: str) -> None:
+        await record_purchase(self.redis, key_id, provider, order_id, pages, amount, currency)
+
+    async def purchases(self, account: Account) -> dict[str, Any]:
+        raw = await self.redis.lrange(f"{PREFIX}purchases:{account.key_id}", 0, PURCHASES_KEPT - 1)
+        rows = [json.loads(r.decode() if isinstance(r, bytes) else r) for r in raw]
+        return {"purchases": rows,
+                "credit_balance_pages": await self.balance(account) if account.plan != "metered" else None}
+
     # -- Stripe webhooks ---------------------------------------------------------------
     async def handle_stripe_event(self, event: dict[str, Any]) -> str:
         etype = event.get("type", "")
@@ -438,6 +483,10 @@ class BillingService:
             kid, pages = meta.get("structura_key_id"), int(meta.get("structura_pages") or 0)
             if kid and pages and obj.get("payment_status") == "paid":
                 await self.add_credits(kid, pages)
+                total = obj.get("amount_total")
+                await self.record_purchase(kid, "stripe", str(obj.get("id") or event_id), pages,
+                                           f"{total / 100:.2f}" if isinstance(total, int) else "",
+                                           str(obj.get("currency") or "usd").upper())
                 return f"credited {pages} pages"
             return "ignored"
         customer = obj.get("customer")

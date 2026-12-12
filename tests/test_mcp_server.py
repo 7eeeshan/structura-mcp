@@ -218,12 +218,17 @@ def test_landing_page_buys_with_paypal_first_and_offers_key_saving(client):
     assert 'id="download-key"' in page and 'id="copy-key"' in page
     assert "totals_reconcile" in page and 'href="/app"' in page
     assert "{PRICE_PER_PAGE}" not in page
+    assert "{MIN_PAGES}" not in page and "{MIN_ORDER_USD}" not in page
+    assert "Smallest order is 100 pages ($8.00)" in page  # 100 x the pinned test price
 
 
 def test_browser_app_offers_free_key_signup(client):
     page = client.get("/app").text
     assert 'id="signupform"' in page and "/v1/keys" in page
     assert 'id="downloadkey"' in page and 'id="copykey"' in page
+    for path in ("/v1/compare/boq", "/v1/compare/quote-vs-boq", "/v1/export/custom", "/v1/schemas/"):
+        assert path in page
+    assert "{MIN_PAGES}" not in page and "{MIN_ORDER_USD}" not in page
 
 
 def test_payment_gate_returns_402_before_upload(client, sample_pdfs):
@@ -255,6 +260,20 @@ def test_parse_upload_charges_pages_and_repeat_is_free(client, sample_pdfs):
     usage = client.get("/v1/usage", headers=bearer(key)).json()
     assert usage["pages_billed"] == 2 and usage["amount_usd"] == 0.16 and usage["free_repeats"] == 1
     assert usage["credit_balance_pages"] == 3
+
+    history = client.get("/v1/usage/history?months=3", headers=bearer(key)).json()
+    assert [m["pages_billed"] for m in history["months"]] == [2, 0, 0]
+    assert history["months"][0]["amount_usd"] == 0.16 and history["months"][0]["free_repeats"] == 1
+    assert history["credit_balance_pages"] == 3
+    assert client.get("/v1/usage/history").status_code == 401
+    assert client.get("/v1/usage/history?months=99", headers=bearer(key)).status_code == 422
+
+
+def test_default_price_and_free_pages():
+    from src.config import Settings
+
+    fresh = Settings()
+    assert fresh.price_per_page_usd == 0.03 and fresh.free_trial_pages == 25
 
 
 def test_parse_csv_output(client, sample_pdfs):
@@ -382,6 +401,8 @@ def test_stripe_webhooks(client):
                                        "metadata": {"structura_key_id": checkout_key["key_id"], "structura_pages": "250"}}}})
     assert result["result"] == "credited 250 pages"
     assert client.get("/v1/usage", headers=bearer(checkout_key)).json()["credit_balance_pages"] == 250
+    receipt = client.get("/v1/credits/purchases", headers=bearer(checkout_key)).json()["purchases"][0]
+    assert receipt["provider"] == "stripe" and receipt["pages"] == 250
 
     bad = client.post("/billing/stripe/webhook", content=b"{}", headers={"Stripe-Signature": "t=1,v1=00"})
     assert bad.status_code == 400 and bad.json()["error"]["code"] == "invalid_signature"
@@ -391,6 +412,8 @@ def test_credits_checkout_and_admin(client):
     key = new_key(client, credits=0)
     resp = client.post("/v1/credits/checkout", json={"pages": 500}, headers=bearer(key))
     assert resp.json() == {"checkout_url": f"https://checkout.stripe.test/{key['key_id']}/500", "pages": 500, "amount_usd": 40.0}
+    small = client.post("/v1/credits/checkout", json={"pages": 30}, headers=bearer(key)).json()
+    assert small["pages"] == 100 and small["amount_usd"] == 8.0 and "rounded up" in small["notice"]
     assert client.post("/admin/keys", json={"customer": "x"}).status_code == 403
     resp = client.post(f"/admin/keys/{key['key_id']}/credits", params={"pages": 7}, headers=ADMIN)
     assert resp.json()["credit_balance_pages"] == 7

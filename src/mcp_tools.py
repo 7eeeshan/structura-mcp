@@ -33,7 +33,7 @@ Workflow: call list_schemas once, then parse_document with schema=<name> and eit
 pdf_url (public https link to the PDF) or pdf_base64. Check `confidence` and
 `needs_review`; values below ~0.8 deserve a human glance. Use validate_boq_schema to
 check arithmetic (qty x rate = amount) and totals of a BoQ you produced or edited.
-Billing: $0.08 per parsed page; re-parsing the same document+schema within 24h is free.
+Billing: $0.03 per parsed page; re-parsing the same document+schema within 24h is free.
 No API key yet? POST /v1/keys with {"email": "..."} on this server returns one with free trial pages.
 For drawings, takeoff_drawing measures rooms, areas, lengths and symbol counts at the sheet's scale.
 read_drawing_markups lists the Bluebeam/Acrobat markups already on a drawing (counts, lengths, areas).
@@ -229,5 +229,43 @@ async def compare_supplier_quotes(
     return json.loads(compare_quotes(models).model_dump_json())
 
 
-TOOL_NAMES = ["parse_document", "takeoff_drawing", "read_drawing_markups", "validate_boq_schema", "list_schemas", "compare_supplier_quotes"]
+def _boq(doc: dict[str, Any], which: str) -> BillOfQuantities:
+    try:
+        return BillOfQuantities.model_validate(strip_computed(doc))
+    except ValidationError as exc:
+        raise _tool_error(AgentError("invalid_request", f"The {which} failed validation: {exc.errors()[0]['msg']}",
+                                     "Pass the 'document' object returned by parse_document(schema='boq').")) from exc
+
+
+@mcp.tool(annotations={"title": "Compare two revisions of a bill", "readOnlyHint": True, "idempotentHint": True})
+async def compare_boq_revisions(
+    old: Annotated[dict[str, Any], Field(description="The earlier 'boq' document from parse_document")],
+    new: Annotated[dict[str, Any], Field(description="The later 'boq' document from parse_document")],
+) -> dict[str, Any]:
+    """Show what changed between two versions of a Bill of Quantities: lines added, removed or changed
+    (quantity, rate, amount, unit, wording) and the change in total. Free."""
+    from src.compare import diff_boq
+
+    return diff_boq(_boq(old, "earlier bill"), _boq(new, "later bill"))
+
+
+@mcp.tool(annotations={"title": "Check a quote against the bill", "readOnlyHint": True, "idempotentHint": True})
+async def check_quote_against_boq(
+    boq: Annotated[dict[str, Any], Field(description="The 'boq' document from parse_document")],
+    quote: Annotated[dict[str, Any], Field(description="The supplier's 'quote' document from parse_document")],
+) -> dict[str, Any]:
+    """Check a supplier quote against the bill it prices: bill lines the quote leaves out, extra lines,
+    different quantities or units, coverage and the quote priced at bill quantities. Free."""
+    from src.compare import quote_against_boq
+
+    try:
+        q = SupplierQuote.model_validate(strip_computed(quote))
+    except ValidationError as exc:
+        raise _tool_error(AgentError("invalid_request", f"The quote failed validation: {exc.errors()[0]['msg']}",
+                                     "Pass the 'document' object returned by parse_document(schema='quote').")) from exc
+    return quote_against_boq(_boq(boq, "bill"), q)
+
+
+TOOL_NAMES = ["parse_document", "takeoff_drawing", "read_drawing_markups", "validate_boq_schema", "list_schemas",
+              "compare_supplier_quotes", "compare_boq_revisions", "check_quote_against_boq"]
 assert set(SCHEMAS) >= {"boq", "invoice", "quote"}

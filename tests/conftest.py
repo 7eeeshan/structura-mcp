@@ -72,6 +72,9 @@ def settings(tmp_path) -> Settings:
         STRUCTURA_PUBLIC_BASE_URL="https://structura.test",
         STRIPE_WEBHOOK_SECRET="whsec_test",
         STRUCTURA_BREAKER_MIN_REVENUE_USD=1.0,
+        # Pinned so these tests don't move when the default price or free pages change.
+        STRUCTURA_PRICE_PER_PAGE_USD=0.08,
+        STRUCTURA_FREE_TRIAL_PAGES=0,
     )
 
 

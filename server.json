@@ -4,11 +4,11 @@
   "title": "StructuraMCP",
   "description": "Construction & procurement PDFs (BoQs, quotes, invoices, spec sheets) to schema-strict JSON/CSV.",
   "version": "1.0.0",
-  "websiteUrl": "https://api-production-50c65b43.up.railway.app/llms.txt",
+  "websiteUrl": "https://structuramcp.up.railway.app/llms.txt",
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://api-production-50c65b43.up.railway.app/mcp",
+      "url": "https://structuramcp.up.railway.app/mcp",
       "headers": [
         {
           "name": "Authorization",

@@ -30,13 +30,13 @@ import httpx
 from redis.asyncio import Redis
 
 from src.billing.guardrails import PREFIX
-from src.billing.metering import BillingError
+from src.billing.metering import BillingError, record_purchase
 from src.config import Settings
 
 logger = logging.getLogger(__name__)
 
 CURRENCY = "USD"
-MIN_PAGES = 10
+MIN_PAGES = 100  # smallest order; smaller requests are rounded up so card fees never exceed the sale
 MAX_PAGES = 100_000  # keeps one order under PayPal's usual per-payment limit at the default price
 ORDER_TTL_S = 60 * 60 * 24
 PENDING_TTL_S = 60 * 60 * 24 * 30
@@ -166,9 +166,11 @@ class PayPalService:
     # -- orders ------------------------------------------------------------------------
     async def create_order(self, key_id: str, pages: int) -> dict[str, Any]:
         cfg = self._require()
-        if not MIN_PAGES <= pages <= MAX_PAGES:
-            raise _error("invalid_request", f"pages must be between {MIN_PAGES} and {MAX_PAGES}.",
+        if not 1 <= pages <= MAX_PAGES:
+            raise _error("invalid_request", f"pages must be between 1 and {MAX_PAGES}.",
                          "Send JSON {\"pages\": 500}.", 422)
+        requested = pages
+        pages = max(pages, MIN_PAGES)
         value = amount_value(pages, self.settings.price_per_page_usd)
         reference = f"st_{int(time.time() * 1000):x}_{key_id[:8]}"
         base = self.settings.public_base_url.rstrip("/")
@@ -201,8 +203,11 @@ class PayPalService:
             "created_at": datetime.now(UTC).isoformat(), "status": "created",
         })
         await self.redis.expire(record_key, ORDER_TTL_S)
-        return {"order_id": order_id, "approve_url": approve_url, "amount_usd": value, "pages": pages,
-                "currency": CURRENCY}
+        out = {"order_id": order_id, "approve_url": approve_url, "amount_usd": value, "pages": pages,
+               "currency": CURRENCY}
+        if requested < pages:
+            out["notice"] = f"The smallest order is {MIN_PAGES} pages, so {requested} was rounded up to {MIN_PAGES}."
+        return out
 
     async def _order_record(self, order_id: str) -> dict[str, str] | None:
         if not order_id or len(order_id) > 64:
@@ -237,6 +242,7 @@ class PayPalService:
         record_key = f"{PREFIX}paypal:order:{order_id}"
         await self.redis.hset(record_key, mapping={"status": "credited", "capture_id": str(capture.get("id") or "")})
         await self.redis.expire(record_key, CREDITED_TTL_S)
+        await record_purchase(self.redis, key_id, "paypal", order_id, pages, record["amount"], record["currency"])
         logger.info("PAYPAL_CAPTURED order=%s capture=%s %s %s pages=%s via %s", order_id, capture.get("id"),
                     record["currency"], record["amount"], pages, via)
         return {"status": "credited", "order_id": order_id, "pages_added": pages, "credit_balance_pages": new_balance}
