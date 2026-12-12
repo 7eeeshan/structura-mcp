@@ -469,6 +469,44 @@
   details[open] summary::marker { color:var(--gold); }
   details:last-of-type { border-bottom:3px double var(--ink); }
   footer .wrap::before { content:"\2766"; flex-basis:100%; text-align:center; color:var(--yellow); font-size:22px; }
+
+  /* ===== Interactive parts ===== */
+  .ledger { transform:translate(calc(var(--px,0) * -22px), calc(var(--py,0) * -14px)); transition:transform .5s cubic-bezier(.2,.7,.2,1); }
+  section.try { background-color:var(--paper-2); }
+  .try-tabs { display:flex; gap:0; margin:0 0 -1px 7px; position:relative; z-index:2; }
+  .try-tabs button { font:400 20px/1 var(--head); padding:14px 22px 12px; background:transparent; color:var(--ink-2); border:1px solid transparent; border-bottom:0; cursor:pointer; }
+  .try-tabs button:hover { color:var(--ink); }
+  .try-tabs button[aria-selected="true"] { background:var(--card); color:var(--ink); border-color:var(--ink); box-shadow:inset 0 3px 0 var(--red); }
+  .try .tablewrap { margin-top:0; }
+  .sheet td, .sheet th { vertical-align:middle; }
+  .sheet tr[data-row], .sheet .totrow { transition:background-color .25s; }
+  .sheet input { width:7.6em; padding:6px 8px; text-align:right; font:16px var(--body); font-variant-numeric:tabular-nums lining-nums; background:#fffdf6; border:1px solid var(--rule-2); }
+  .sheet input:focus { border-color:var(--blue); box-shadow:0 0 0 3px rgba(30,63,134,.25); }
+  .sheet .chk { min-width:13em; font-size:15px; }
+  .sheet tr.wrong td { background:var(--yellow-soft); }
+  .sheet tr.wrong input[data-f="a"], .sheet .totrow.wrong input { border-color:var(--red); box-shadow:inset 0 -2px 0 var(--red); }
+  .chk .yes { color:var(--green); font-weight:700; }
+  .chk .no { color:var(--red); font-weight:700; }
+  .chk .no button { margin-left:8px; font:italic 600 14px var(--body); color:var(--blue); background:none; border:0; border-bottom:1px solid currentColor; padding:0; cursor:pointer; }
+  .verdict { font:400 22px/1.35 var(--head); margin:22px 0 14px; max-width:38em; min-height:2.7em; }
+  .verdict b { font-weight:400; color:var(--red); }
+  .verdict.allgood b { color:var(--green); }
+  .rev-switch { display:inline-flex; margin:0 0 18px 7px; border:1px solid var(--ink); box-shadow:inset 0 0 0 3px var(--card), inset 0 0 0 4px var(--gold); padding:4px; background:var(--card); }
+  .rev-switch button { font:600 15px var(--body); padding:9px 16px; background:transparent; border:0; color:var(--ink-2); cursor:pointer; }
+  .rev-switch button[aria-pressed="true"] { background:var(--blue); color:var(--cream); }
+  .tag { display:inline-block; font:italic 600 13px var(--body); padding:1px 8px; border:1px solid currentColor; }
+  .tag.add { color:var(--green); } .tag.rem { color:var(--red); } .tag.chg { color:var(--blue); } .tag.same { color:var(--ink-2); border-color:var(--rule-2); }
+  .sheet tr.rem td:not(:last-child) { text-decoration:line-through; text-decoration-color:var(--red); color:var(--ink-2); }
+  .sheet tr.add td { background:rgba(47,107,69,.07); }
+  .sheet tr.chg td { background:rgba(30,63,134,.06); }
+  .was { color:var(--ink-2); font-size:13px; display:block; }
+  .rangewrap { margin:12px 0 4px; }
+  #buy-range { -webkit-appearance:none; appearance:none; width:100%; height:6px; padding:0; border:1px solid var(--ink); background:linear-gradient(90deg, var(--red) var(--fill,0%), var(--paper-2) var(--fill,0%)); box-shadow:none; }
+  #buy-range::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; background:var(--yellow); border:2px solid var(--ink); transform:rotate(45deg); cursor:grab; }
+  #buy-range::-moz-range-thumb { width:20px; height:20px; background:var(--yellow); border:2px solid var(--ink); border-radius:0; transform:rotate(45deg); cursor:grab; }
+  .rangewrap .marks { display:flex; justify-content:space-between; font-size:13px; color:var(--ink-2); font-style:italic; margin-top:6px; }
+  @media (prefers-reduced-motion:reduce) { .ledger { transition:none; transform:none; } .sheet tr[data-row] { transition:none; } }
+  @media (max-width:620px) { .sheet input { width:5.6em; font-size:15px; } .sheet .chk { min-width:9em; } .try-tabs button { font-size:17px; padding:12px 14px 10px; } .verdict { font-size:19px; } }
 </style>
 </head>
 <body>
@@ -476,7 +514,7 @@
   <div class="wrap">
     <a class="logo" href="/"><b></b>StructuraMCP</a>
     <nav aria-label="Sections">
-      <a href="#features">Features</a><a href="#compare">Compared</a><a href="#pricing">Pricing</a><a href="#start">Quick start</a><a href="#faq">Questions</a>
+      <a href="#features">Features</a><a href="#try">Try it</a><a href="#compare">Compared</a><a href="#pricing">Pricing</a><a href="#start">Quick start</a><a href="#faq">Questions</a>
     </nav>
     <a class="btn small" href="/app">Open the app</a>
   </div>
@@ -615,6 +653,40 @@
   </div>
 </section>
 
+<section id="try" class="try">
+  <div class="wrap">
+    <h2>Try the checks yourself.</h2>
+    <p class="intro">Change any number in the bill below. Each line and the total are checked as you type, the same way StructuraMCP checks a real bill.</p>
+    <div class="try-tabs" role="tablist" aria-label="Interactive examples">
+      <button type="button" role="tab" id="try-tab-sums" aria-selected="true" aria-controls="try-sums" data-try="sums">Check the sums</button>
+      <button type="button" role="tab" id="try-tab-revs" aria-selected="false" aria-controls="try-revs" data-try="revs">Compare revisions</button>
+    </div>
+    <div class="try-pane" id="try-sums" role="tabpanel" aria-labelledby="try-tab-sums">
+      <div class="tablewrap">
+        <table class="sheet" id="sheet">
+          <tr><th>Item</th><th>Description</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th><th>Check</th></tr>
+          <tr data-row><td>A1.1</td><td>Excavation, m&sup3;</td><td class="n"><input aria-label="A1.1 quantity" data-f="q" value="420" inputmode="decimal"></td><td class="n"><input aria-label="A1.1 rate" data-f="r" value="3.250" inputmode="decimal"></td><td class="n"><input aria-label="A1.1 amount" data-f="a" value="1,365.000" inputmode="decimal"></td><td class="chk"></td></tr>
+          <tr data-row><td>A1.2</td><td>Blinding 75 mm, m&sup2;</td><td class="n"><input aria-label="A1.2 quantity" data-f="q" value="180" inputmode="decimal"></td><td class="n"><input aria-label="A1.2 rate" data-f="r" value="4.800" inputmode="decimal"></td><td class="n"><input aria-label="A1.2 amount" data-f="a" value="864.000" inputmode="decimal"></td><td class="chk"></td></tr>
+          <tr data-row><td>A1.3</td><td>RC C35 footings, m&sup3;</td><td class="n"><input aria-label="A1.3 quantity" data-f="q" value="64" inputmode="decimal"></td><td class="n"><input aria-label="A1.3 rate" data-f="r" value="58.500" inputmode="decimal"></td><td class="n"><input aria-label="A1.3 amount" data-f="a" value="3,474.000" inputmode="decimal"></td><td class="chk"></td></tr>
+          <tr data-row><td>A1.4</td><td>Formwork to footings, m&sup2;</td><td class="n"><input aria-label="A1.4 quantity" data-f="q" value="96" inputmode="decimal"></td><td class="n"><input aria-label="A1.4 rate" data-f="r" value="6.250" inputmode="decimal"></td><td class="n"><input aria-label="A1.4 amount" data-f="a" value="600.000" inputmode="decimal"></td><td class="chk"></td></tr>
+          <tr class="totrow"><td></td><td><b>Stated total</b></td><td></td><td></td><td class="n"><input aria-label="Stated total" id="sheet-total" value="6,303.000" inputmode="decimal"></td><td class="chk" id="sheet-total-chk"></td></tr>
+        </table>
+      </div>
+      <p class="verdict" id="sheet-verdict" aria-live="polite"></p>
+      <button type="button" class="btn light small" id="sheet-reset">Put the example back</button>
+    </div>
+    <div class="try-pane" id="try-revs" role="tabpanel" aria-labelledby="try-tab-revs" hidden>
+      <div class="rev-switch" role="group" aria-label="Choose what to show">
+        <button type="button" data-rev="a" aria-pressed="false">Rev A</button>
+        <button type="button" data-rev="b" aria-pressed="false">Rev B</button>
+        <button type="button" data-rev="diff" aria-pressed="true">What changed</button>
+      </div>
+      <div class="tablewrap"><table class="sheet" id="revtable"></table></div>
+      <p class="verdict" id="rev-verdict" aria-live="polite"></p>
+    </div>
+  </div>
+</section>
+
 <section class="dark">
   <div class="wallpaper" aria-hidden="true"><span style="top:6%;left:-2%">arithmetic_ok</span><span style="bottom:4%;right:-4%">totals_reconcile</span></div>
   <div class="wrap split">
@@ -690,6 +762,7 @@
         <form id="buy">
           <label for="buy-pages">How many pages?</label>
           <input id="buy-pages" type="number" min="1" step="1" value="{MIN_PAGES}" required>
+          <div class="rangewrap"><input id="buy-range" type="range" min="{MIN_PAGES}" max="5000" step="50" value="{MIN_PAGES}" aria-label="Pages to buy"><div class="marks"><span>{MIN_PAGES}</span><span>2,500</span><span>5,000 pages</span></div></div>
           <div id="calc" class="calc" aria-live="polite"></div>
           <label for="buy-key">Your API key</label>
           <div class="row">
@@ -941,6 +1014,106 @@ $("buy").addEventListener("submit", async (ev) => {
   };
   const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); run(e.target); } }), { threshold: .6 });
   nums.forEach((n) => io.observe(n));
+})();
+
+// Try it: an editable bill whose sums are checked as you type.
+(() => {
+  const sheet = $("sheet"); if (!sheet) return;
+  const num = (s) => { const v = parseFloat(String(s).replace(/[,\s]/g, "")); return isFinite(v) ? v : NaN; };
+  const fmt = (v) => v.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  const close = (a, b) => Math.abs(a - b) < 0.0055;
+  const start = [...sheet.querySelectorAll("input")].map((i) => i.value);
+  function check() {
+    let wrong = 0, statedSum = 0, rightSum = 0, bad = false;
+    sheet.querySelectorAll("tr[data-row]").forEach((tr) => {
+      const [q, r, a] = ["q", "r", "a"].map((f) => num(tr.querySelector(`[data-f="${f}"]`).value));
+      const cell = tr.querySelector(".chk");
+      if ([q, r, a].some(isNaN)) { tr.classList.remove("wrong"); cell.innerHTML = '<span class="no">Enter a number</span>'; bad = true; return; }
+      const should = Math.round(q * r * 1000) / 1000;
+      statedSum += a; rightSum += should;
+      if (close(should, a)) { tr.classList.remove("wrong"); cell.innerHTML = '<span class="yes">&#10003; Right</span>'; }
+      else { wrong++; tr.classList.add("wrong"); cell.innerHTML = `<span class="no">Should be ${fmt(should)}</span><span class="no"><button type="button" data-fix="${should}">Fix it</button></span>`; }
+    });
+    const total = num($("sheet-total").value), trow = sheet.querySelector(".totrow"), tchk = $("sheet-total-chk"), v = $("sheet-verdict");
+    if (bad || isNaN(total)) { v.className = "verdict"; v.textContent = "Every box needs a number to check the bill."; tchk.innerHTML = ""; trow.classList.remove("wrong"); return; }
+    const totOk = close(total, statedSum);
+    trow.classList.toggle("wrong", !totOk);
+    tchk.innerHTML = totOk ? '<span class="yes">&#10003; Matches the lines</span>' : `<span class="no">Lines add up to ${fmt(statedSum)}</span>`;
+    const diff = rightSum - total;
+    if (!wrong && totOk) { v.className = "verdict allgood"; v.innerHTML = "<b>Every line and the total are right.</b> This bill can go out."; }
+    else if (wrong && totOk) { v.className = "verdict"; v.innerHTML = `The total matches the lines as written, but <b>${wrong} ${wrong === 1 ? "line is" : "lines are"} wrong</b>. The correct total is ${fmt(rightSum)}, ${fmt(Math.abs(diff))} ${diff >= 0 ? "more" : "less"}.`; }
+    else { v.className = "verdict"; v.innerHTML = `<b>The stated total is off.</b> With every line corrected, the bill comes to ${fmt(rightSum)}.`; }
+  }
+  sheet.addEventListener("input", check);
+  sheet.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-fix]"); if (!b) return;
+    const a = b.closest("tr").querySelector('[data-f="a"]'); a.value = fmt(parseFloat(b.dataset.fix)); check(); a.focus();
+  });
+  $("sheet-reset").addEventListener("click", () => { sheet.querySelectorAll("input").forEach((i, n) => { i.value = start[n]; }); check(); });
+  check();
+
+  // Revision compare: two versions of the same bill, and what changed between them.
+  const A = [["A1.1", "Excavation, m³", 420, 3.25], ["A1.2", "Blinding 75 mm, m²", 180, 4.8], ["A1.3", "RC C35 footings, m³", 64, 58.5], ["A1.4", "Formwork to footings, m²", 96, 6.25]];
+  const B = [["A1.1", "Excavation, m³", 450, 3.25], ["A1.2", "Blinding 75 mm, m²", 180, 4.8], ["A1.4", "Formwork to footings, m²", 96, 6.75], ["A1.5", "RC ground beams, m³", 28, 61]];
+  const amt = (l) => l[2] * l[3], sum = (ls) => ls.reduce((t, l) => t + amt(l), 0);
+  const head = '<tr><th>Item</th><th>Description</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th><th>Change</th></tr>';
+  const cells = (l) => `<td>${l[0]}</td><td>${l[1]}</td><td class="n">${l[2]}</td><td class="n">${fmt(l[3])}</td><td class="n">${fmt(amt(l))}</td>`;
+  function showRev(which) {
+    document.querySelectorAll("[data-rev]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.rev === which)));
+    const t = $("revtable"), v = $("rev-verdict");
+    if (which !== "diff") {
+      const ls = which === "a" ? A : B;
+      t.innerHTML = head.replace("<th>Change</th>", "<th></th>") + ls.map((l) => `<tr>${cells(l)}<td></td></tr>`).join("") +
+        `<tr class="totrow"><td></td><td><b>Total</b></td><td></td><td></td><td class="n"><b>${fmt(sum(ls))}</b></td><td></td></tr>`;
+      v.className = "verdict"; v.textContent = which === "a" ? "Rev A, as first issued." : "Rev B, as reissued. Press What changed to see the difference.";
+      return;
+    }
+    const codes = [...new Set([...A, ...B].map((l) => l[0]))].sort();
+    let rows = "", n = { add: 0, rem: 0, chg: 0 };
+    codes.forEach((c) => {
+      const a = A.find((l) => l[0] === c), b = B.find((l) => l[0] === c);
+      if (a && !b) { n.rem++; rows += `<tr class="rem">${cells(a)}<td><span class="tag rem">Removed</span> &minus;${fmt(amt(a))}</td></tr>`; }
+      else if (b && !a) { n.add++; rows += `<tr class="add">${cells(b)}<td><span class="tag add">Added</span> +${fmt(amt(b))}</td></tr>`; }
+      else if (a[2] !== b[2] || a[3] !== b[3]) {
+        n.chg++; const d = amt(b) - amt(a);
+        rows += `<tr class="chg"><td>${b[0]}</td><td>${b[1]}</td><td class="n">${b[2]}${a[2] !== b[2] ? `<span class="was">was ${a[2]}</span>` : ""}</td>` +
+          `<td class="n">${fmt(b[3])}${a[3] !== b[3] ? `<span class="was">was ${fmt(a[3])}</span>` : ""}</td><td class="n">${fmt(amt(b))}</td>` +
+          `<td><span class="tag chg">Changed</span> ${d >= 0 ? "+" : "&minus;"}${fmt(Math.abs(d))}</td></tr>`;
+      } else rows += `<tr>${cells(b)}<td><span class="tag same">Same</span></td></tr>`;
+    });
+    const d = sum(B) - sum(A);
+    t.innerHTML = head + rows + `<tr class="totrow"><td></td><td><b>Total</b></td><td></td><td></td><td class="n"><b>${fmt(sum(B))}</b><span class="was">was ${fmt(sum(A))}</span></td><td><b>${d >= 0 ? "+" : "&minus;"}${fmt(Math.abs(d))}</b></td></tr>`;
+    v.className = "verdict"; v.innerHTML = `${n.add} added, ${n.rem} removed, ${n.chg} changed. <b>The bill went ${d >= 0 ? "up" : "down"} by ${fmt(Math.abs(d))}.</b>`;
+  }
+  document.querySelectorAll("[data-rev]").forEach((b) => b.addEventListener("click", () => showRev(b.dataset.rev)));
+  showRev("diff");
+
+  // The two example tabs.
+  const tabs = document.querySelectorAll("[data-try]");
+  tabs.forEach((tab) => tab.addEventListener("click", () => {
+    tabs.forEach((t) => { const on = t === tab; t.setAttribute("aria-selected", String(on)); $(t.getAttribute("aria-controls")).hidden = !on; });
+  }));
+})();
+
+// Pages slider, kept in step with the number box.
+(() => {
+  const box = $("buy-pages"), range = $("buy-range"); if (!box || !range) return;
+  const paint = () => { const p = (range.value - range.min) / (range.max - range.min) * 100; range.style.setProperty("--fill", p + "%"); };
+  range.addEventListener("input", () => { box.value = range.value; box.dispatchEvent(new Event("input")); paint(); });
+  box.addEventListener("input", () => { const v = parseInt(box.value, 10); if (v) { range.value = Math.min(Math.max(v, +range.min), +range.max); paint(); } });
+  paint();
+})();
+
+// The ledger behind the hero drifts a little with the pointer.
+(() => {
+  const hero = document.querySelector(".hero"), ledger = document.querySelector(".ledger");
+  if (!hero || !ledger || matchMedia("(prefers-reduced-motion: reduce)").matches || !matchMedia("(pointer: fine)").matches) return;
+  hero.addEventListener("pointermove", (e) => {
+    const r = hero.getBoundingClientRect();
+    ledger.style.setProperty("--px", ((e.clientX - r.left) / r.width - .5).toFixed(3));
+    ledger.style.setProperty("--py", ((e.clientY - r.top) / r.height - .5).toFixed(3));
+  });
+  hero.addEventListener("pointerleave", () => { ledger.style.removeProperty("--px"); ledger.style.removeProperty("--py"); });
 })();
 </script>
 </body>
