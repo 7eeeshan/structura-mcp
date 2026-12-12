@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How StructuraMCP handles your files</title>
 <meta name="description" content="What happens to the files you send to StructuraMCP: what is kept, for how long, and who sees it.">
-<meta name="theme-color" content="#1e3f86">
+<meta name="theme-color" content="#2a4a9a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root { --paper:#f3ede1; --panel:#fbf8f1; --line:#cdbfa6; --line-2:#a8977a; --text:#211c16; --muted:#5e5547; --accent:#211c16;
           --linen:#1d211e; --cream:#efe7d6; --cream-2:#bdb3a0; --oxblood:#8b2a22; --brass:#b08a3e; --brass-2:#d2b06a;
@@ -42,6 +42,61 @@
   .trust dt { font-weight:700; padding-right:18px; }
   @media (max-width:620px) { .trust dl { grid-template-columns:1fr; } .trust dt { border-bottom:0; padding-bottom:0; } }
   footer { border-top:3px double var(--line-2); margin-top:50px; padding:20px 0; color:var(--muted); font-size:15px; }
+
+  /* ===== Invoice look, shared with the home page: invoice paper on a desk blotter ===== */
+  :root { --desk:#c3ccc8; --paper:#fdfdfb; --panel:#fdfdfb; --tint:#e9eef9; --line:#b9c6e4; --line-2:#2a4a9a; --text:#18202c; --muted:#4a5466;
+          --form:#2a4a9a; --form-2:#1f3a7d; --stamp:#c4302a; --check:#1f7a4d; --marker:#fff27a; --marker-soft:#fffbd6;
+          --oxblood:#c4302a; --red:#c4302a; --blue:#2a4a9a; --mblue:#2a4a9a; --brass:#2a4a9a; --brass-2:#2a4a9a; --gold:#2a4a9a; --yellow:#fff27a; --yellow-soft:#fffbd6;
+          --ok:#1f7a4d; --err:#c4302a; --warn:#7a5a12; --accent:#2a4a9a; --edge:44px;
+          --head:"Archivo", "Helvetica Neue", Arial, sans-serif; --body:"Archivo", "Helvetica Neue", Arial, sans-serif;
+          --mono:"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; }
+  body { background:var(--desk) repeating-linear-gradient(90deg, transparent 0 3px, rgba(255,255,255,.05) 3px 4px); color:var(--text); font-family:var(--body); }
+  a { color:var(--form); }
+  :focus-visible { outline:3px solid var(--stamp); outline-offset:2px; }
+  .top { background:var(--paper); background-image:none; border-bottom:3px double var(--form); }
+  .top::after { content:none; }
+  .top .in { max-width:1220px; }
+  .brand { font:800 22px/1 var(--head); font-stretch:82%; color:var(--text); gap:10px; }
+  .brand b { width:22px; height:26px; margin:0; transform:none; outline:0; box-shadow:none; border:2px solid var(--form); border-radius:2px;
+             background:linear-gradient(var(--form) 0 0) 4px 6px/10px 2px no-repeat, linear-gradient(var(--form) 0 0) 4px 11px/8px 2px no-repeat, linear-gradient(var(--stamp) 0 0) 4px 16px/11px 2px no-repeat; }
+  .top nav a { color:var(--muted); font-weight:500; font-size:15px; }
+  .top nav a:hover { color:var(--form); }
+  main { max-width:1220px; margin:22px auto 40px; padding:34px calc(var(--edge) + 18px) 60px; background-color:var(--paper);
+         background-image:radial-gradient(circle, var(--desk) 0 5.5px, transparent 6px), radial-gradient(circle, var(--desk) 0 5.5px, transparent 6px),
+           repeating-linear-gradient(180deg, var(--line) 0 6px, transparent 6px 11px), repeating-linear-gradient(180deg, var(--line) 0 6px, transparent 6px 11px);
+         background-size:24px 24px, 24px 24px, 1px 100%, 1px 100%; background-position:left 0 top 0, right 0 top 0, left var(--edge) top 0, right var(--edge) top 0; background-repeat:repeat-y;
+         box-shadow:0 26px 50px -24px rgba(24,32,44,.45); }
+  h1 { font:750 clamp(30px,3.8vw,46px)/1.06 var(--head); font-stretch:88%; letter-spacing:-.015em; padding-bottom:14px; border-bottom:2px solid var(--form); }
+  h2 { font:700 22px/1.2 var(--head); color:var(--text); }
+  h2::before { content:none !important; }
+  h3 { font:700 17px/1.25 var(--head); color:var(--form); }
+  .panel, .panel.main { background:var(--paper); background-image:none; border:1.5px solid var(--form); border-radius:3px; outline:0; box-shadow:none; margin-left:0; margin-right:0; }
+  .panel.main { border-width:2px; }
+  label { color:var(--form); }
+  input, select { border:1.5px solid var(--line); border-radius:2px; background:var(--paper); font-family:var(--body); }
+  input:focus, select:focus { border-color:var(--form); box-shadow:0 0 0 3px rgba(42,74,154,.2); }
+  input[type=checkbox], input[type=radio] { accent-color:var(--form); }
+  button, button:hover, button:active { border:2px solid var(--form); border-radius:3px; background:var(--form); color:#fff; box-shadow:none; transform:none; font:650 15px var(--body); }
+  button:hover { background:var(--form-2); border-color:var(--form-2); }
+  button.ghost, button.ghost:hover { background:transparent; color:var(--form); }
+  button.ghost:hover { background:var(--tint); }
+  #drop { border:2px dashed var(--form); border-radius:3px; background:var(--paper); background-image:none; font-style:normal; color:var(--muted); }
+  #drop.over { border-color:var(--stamp); background-color:var(--marker-soft); }
+  .tablewrap, .source, .chip { border-radius:3px; border-color:var(--line); background:var(--paper); }
+  .tablewrap { border:1.5px solid var(--form); }
+  th { background:var(--tint); color:var(--form); font-style:normal; font-variant:normal; letter-spacing:0; border-bottom:1.5px solid var(--form); }
+  td.num { font-family:var(--mono); font-size:14px; }
+  .stat, .stats > div .stat { font:600 34px/1.05 var(--mono); color:var(--text); text-decoration:none; }
+  .tabbar { border-bottom:1.5px solid var(--form); }
+  .tabbar button, .tabbar button:hover { background:#f4f6fa; color:var(--muted); border:1.5px solid var(--line); border-bottom:0; border-radius:4px 4px 0 0; font-weight:600; }
+  .tabbar button[aria-selected="true"] { background:var(--paper); color:var(--form); border-color:var(--form); box-shadow:inset 0 3px 0 var(--form); }
+  .new { color:var(--stamp); background:transparent; border:1.5px solid var(--stamp); border-radius:2px; font-style:normal; font-weight:700; }
+  .source { top:84px; }
+  footer { border-top:3px double var(--form); }
+  @media (max-width:620px) {
+    main { --edge:10px; padding:24px 22px 48px; background-image:repeating-linear-gradient(180deg, var(--line) 0 6px, transparent 6px 11px), repeating-linear-gradient(180deg, var(--line) 0 6px, transparent 6px 11px);
+           background-size:1px 100%, 1px 100%; background-position:left var(--edge) top 0, right var(--edge) top 0; }
+  }
 </style>
 </head>
 <body>
