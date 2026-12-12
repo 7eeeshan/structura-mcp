@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StructuraMCP: upload a BoQ, quote or invoice</title>
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#1d4f9f">
+<meta name="theme-color" content="#1e3f86">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap" rel="stylesheet">
@@ -134,6 +134,27 @@
   h2::before { content:""; display:inline-block; width:12px; height:12px; margin-right:10px; vertical-align:2px; background:var(--red); outline:2px solid var(--text); }
   .panel:nth-of-type(3n+2) h2::before { background:var(--yellow); } .panel:nth-of-type(3n) h2::before { background:var(--mblue); }
   .source { top:92px; }
+
+  /* ===== Classical finish: vermilion, gold and lapis on vellum ===== */
+  :root { --paper:#f4ecd8; --panel:#fbf6e8; --line:#cbbd9c; --line-2:#8a7c60; --text:#1b1712; --muted:#4e463a;
+          --red:#bf3a22; --yellow:#d9b24a; --gold:#b98f2c; --yellow-soft:#f5e3a8; --mblue:#1e3f86; --oxblood:#bf3a22; --marker:#d9b24a; --marker-soft:#f5e3a8; --blue:#1e3f86;
+          --key:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M0 22H24M0 2H24M3 22V6H19V18H9V10H15V14' fill='none' stroke='%23d9b24a' stroke-width='2'/%3E%3C/svg%3E");
+          --strip:var(--key) left center/24px 24px repeat-x, var(--mblue); }
+  .top::after { height:24px; bottom:-32px; }
+  main { padding-top:58px; }
+  .source { top:100px; }
+  button { border:1px solid var(--text); box-shadow:inset 0 0 0 3px var(--text), inset 0 0 0 4px rgba(217,178,74,.6); transform:none; }
+  button:hover, button:active { transform:none; box-shadow:inset 0 0 0 3px #2a2520, inset 0 0 0 4px var(--yellow); }
+  button.ghost { box-shadow:none; }
+  .panel { border:1px solid var(--line-2); }
+  .panel.main { border:1px solid var(--text); box-shadow:inset 0 0 0 4px var(--panel), inset 0 0 0 5px var(--gold), 0 28px 54px -32px rgba(27,23,18,.55); outline:1px solid var(--line-2); outline-offset:6px; margin:24px 7px 0; }
+  #drop { border:3px double var(--line-2); }
+  th { font-variant:small-caps; letter-spacing:.04em; border-bottom:3px double var(--text); }
+  .tabbar { border-bottom:3px double var(--text); }
+  .tabbar button[aria-selected="true"] { box-shadow:inset 0 0 0 2px var(--red), inset 0 0 0 3px var(--yellow-soft); }
+  h2::before { content:"\2766"; width:auto; height:auto; outline:0; background:none; color:var(--red); margin-right:10px; vertical-align:0; }
+  .panel:nth-of-type(3n+2) h2::before { background:none; color:var(--gold); } .panel:nth-of-type(3n) h2::before { background:none; color:var(--mblue); }
+  .new { background:transparent; color:var(--red); border:1px solid var(--red); font-style:italic; }
 </style>
 </head>
 <body>

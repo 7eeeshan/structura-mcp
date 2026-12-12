@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1d4f9f">
+<meta name="theme-color" content="#1e3f86">
 <title>StructuraMCP: read and check Bills of Quantities, quotes, invoices and drawings</title>
 <meta name="description" content="Turn Bills of Quantities, supplier quotes, invoices, spec sheets and drawings into checked Excel, CSV or JSON. Compare bill revisions and quotes. REST API and MCP server. {FREE_TRIAL_PAGES} free pages, then ${PRICE_PER_PAGE} per page.">
 <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
@@ -387,6 +387,88 @@
     .jobs { border-width:6px; gap:6px; }
     .wallpaper span { font-size:72px; }
   }
+
+  /* ===== Classical finish: an illuminated-book look. Vermilion, gold and lapis on vellum, Greek key borders, fleurons, Roman numerals ===== */
+  :root {
+    --paper:#f4ecd8; --paper-2:#ece2c9; --card:#fbf6e8; --ink:#1b1712; --ink-2:#4e463a; --rule:#cbbd9c; --rule-2:#8a7c60;
+    --red:#bf3a22; --red-2:#a12f1a; --yellow:#d9b24a; --gold:#b98f2c; --yellow-soft:#f5e3a8; --blue:#1e3f86; --blue-2:#162f66; --blue-ink:#cdd7ec;
+    --key:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M0 22H24M0 2H24M3 22V6H19V18H9V10H15V14' fill='none' stroke='%23d9b24a' stroke-width='2'/%3E%3C/svg%3E");
+    --strip:var(--key) left center/24px 24px repeat-x, var(--blue);
+    --frame:inset 0 0 0 1px var(--card), inset 0 0 0 2px var(--gold);
+  }
+
+  /* Greek key bands where the Mondrian strips were */
+  .hero::after, section.print::before, section.dusk::before, footer::before { height:26px; border-color:var(--ink); }
+  section.print, section.dusk { padding-top:128px; }
+  footer { padding-top:72px; }
+  .add::before { height:8px; background:var(--blue); border-bottom:2px solid var(--gold); }
+
+  /* Buttons: printed labels with an inner gold rule instead of hard offset shadows */
+  .btn, .btn.mark { border:1px solid var(--ink); box-shadow:inset 0 0 0 3px var(--ink), inset 0 0 0 4px rgba(217,178,74,.65), 0 3px 8px -3px rgba(27,23,18,.45); transform:none; }
+  .btn:hover, .btn:active { transform:none; box-shadow:inset 0 0 0 3px var(--ink), inset 0 0 0 4px var(--yellow), 0 4px 10px -3px rgba(27,23,18,.5); }
+  .btn.mark { background:var(--red); box-shadow:inset 0 0 0 3px var(--red), inset 0 0 0 4px rgba(245,227,168,.75), 0 3px 8px -3px rgba(27,23,18,.45); }
+  .btn.mark:hover { background:var(--red-2); box-shadow:inset 0 0 0 3px var(--red-2), inset 0 0 0 4px var(--yellow-soft), 0 4px 10px -3px rgba(27,23,18,.5); }
+  .btn.light { box-shadow:none; }
+  .nav .btn { background:var(--yellow); color:var(--ink); box-shadow:inset 0 0 0 3px var(--yellow), inset 0 0 0 4px rgba(27,23,18,.55); }
+  .logo b, .brand b { outline-color:var(--gold); }
+
+  /* Hero: lapis with a double gold frame and corner rosettes; the opening letter is illuminated */
+  .hero::before { border:1px solid rgba(217,178,74,.7); outline:1px solid rgba(217,178,74,.35); outline-offset:6px;
+    background:radial-gradient(circle, var(--yellow) 0 3px, transparent 4px) -5px -5px/10px 10px no-repeat,
+               radial-gradient(circle, var(--yellow) 0 3px, transparent 4px) calc(100% + 5px) -5px/10px 10px no-repeat,
+               radial-gradient(circle, var(--yellow) 0 3px, transparent 4px) -5px calc(100% + 5px)/10px 10px no-repeat,
+               radial-gradient(circle, var(--yellow) 0 3px, transparent 4px) calc(100% + 5px) calc(100% + 5px)/10px 10px no-repeat; }
+  .hero .lead::first-letter { float:left; font:400 58px/1 var(--head); color:var(--yellow); background:var(--red); padding:6px 10px 2px; margin:6px 12px 0 0;
+    box-shadow:inset 0 0 0 2px var(--red), inset 0 0 0 3px var(--yellow); }
+  .ledger p { color:rgba(217,178,74,.085); }
+  .ledger p b { color:rgba(255,255,255,.16); }
+  .add { border:1px solid var(--ink); box-shadow:inset 0 0 0 4px var(--card), inset 0 0 0 5px var(--gold), 0 24px 46px -24px rgba(0,0,0,.7); }
+  .types span { border-color:var(--rule-2); }
+  .steps-cap li::before { content:counter(c, upper-roman) ".\2002"; }
+  .steps-cap li.on { border-top:3px double var(--yellow); padding-top:7px; }
+  .tbl { border:1px solid var(--ink); box-shadow:0 30px 70px -20px rgba(0,0,0,.65); }
+  .tbl .flag { box-shadow:inset 0 0 0 2px var(--red), inset 0 0 0 3px var(--yellow-soft), 0 10px 24px rgba(0,0,0,.35); }
+
+  /* Section heads: a fleuron between rules, in vermilion and gold */
+  section > .wrap > h2::before { content:"\2766"; width:auto; height:auto; outline:0; display:flex; align-items:center; gap:12px; max-width:150px;
+    font-size:20px; line-height:1; color:var(--red); margin-bottom:18px;
+    background:linear-gradient(var(--gold), var(--gold)) left center/44px 1px no-repeat, linear-gradient(var(--gold), var(--gold)) right center/44px 1px no-repeat;
+    justify-content:center; }
+  section.dark h2::before, section.band h2::before { color:var(--yellow); }
+  section.band h2::before { background:linear-gradient(var(--yellow-soft), var(--yellow-soft)) left center/44px 1px no-repeat, linear-gradient(var(--yellow-soft), var(--yellow-soft)) right center/44px 1px no-repeat; }
+  .intro::first-letter { font-family:var(--head); font-size:1.5em; line-height:1; color:var(--red); }
+  section.dark .intro::first-letter, section.band .intro::first-letter { color:var(--yellow); }
+  section.dusk .intro::first-letter { color:var(--red-2); }
+
+  /* Features: an illuminated table of four columns under a double rule */
+  .jobs { gap:0; background:var(--card) var(--grain); border:1px solid var(--ink); box-shadow:var(--frame), 0 30px 60px -36px rgba(27,23,18,.5); outline:1px solid var(--rule-2); outline-offset:6px; margin:7px; }
+  .job { background:transparent; }
+  .job + .job { border-left:1px solid var(--rule-2); }
+  .job h3 { border-bottom:3px double var(--ink); justify-content:flex-start; }
+  .job:nth-child(4) h3 { background:var(--paper-2); }
+  .new { background:transparent; color:var(--red); border:1px solid var(--red); font-style:italic; }
+
+  /* Agent, comparison, benchmark and pricing panels: framed, not shadow-stamped */
+  section.dark pre { border:1px solid var(--yellow); outline:1px solid rgba(217,178,74,.4); outline-offset:5px; box-shadow:none; margin:6px; }
+  .tablewrap { border:1px solid var(--ink); box-shadow:var(--frame), 0 30px 60px -36px rgba(27,23,18,.5); outline:1px solid var(--rule-2); outline-offset:6px; margin:7px; }
+  .vs tr:first-child th { font-variant:small-caps; letter-spacing:.04em; font-size:16px; border-bottom:3px double var(--ink); }
+  .figures div { border-top:3px double var(--yellow-soft); }
+  .figures strong { text-shadow:0 3px 0 rgba(27,23,18,.35); }
+  .price { border:1px solid var(--ink); box-shadow:var(--frame), 0 34px 64px -34px rgba(27,23,18,.6); outline:1px solid var(--ink); outline-offset:6px; margin:7px; }
+  .price > div + div { border-left:1px solid var(--rule-2); }
+  .big { text-shadow:0 2px 0 rgba(185,143,44,.35); }
+
+  /* Steps numbered in Roman numerals, each in a framed vermilion, lapis or gold plate */
+  ol.steps li { border-top:3px double var(--rule-2); }
+  ol.steps li::before { content:counter(s, upper-roman); width:auto; min-width:64px; padding:0 12px; font-size:30px; border:1px solid var(--ink);
+    box-shadow:inset 0 0 0 3px var(--red), inset 0 0 0 4px var(--yellow-soft); }
+  ol.steps li:nth-child(2)::before { box-shadow:inset 0 0 0 3px var(--blue), inset 0 0 0 4px var(--yellow-soft); }
+  ol.steps li:nth-child(3)::before { box-shadow:inset 0 0 0 3px var(--yellow), inset 0 0 0 4px var(--ink); }
+  .keybox { border:1px solid var(--ink); box-shadow:inset 0 0 0 4px var(--yellow-soft), inset 0 0 0 5px var(--gold); }
+  summary::marker { content:"\2767\2002"; color:var(--red); }
+  details[open] summary::marker { color:var(--gold); }
+  details:last-of-type { border-bottom:3px double var(--ink); }
+  footer .wrap::before { content:"\2766"; flex-basis:100%; text-align:center; color:var(--yellow); font-size:22px; }
 </style>
 </head>
 <body>
