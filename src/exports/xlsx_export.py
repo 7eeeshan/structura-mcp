@@ -345,6 +345,38 @@ def comparison_to_xlsx(quotes: list[SupplierQuote]) -> bytes:
     return build_xlsx(sheets)
 
 
+_TOTAL_KEYS = ("stated_total", "total", "computed_total")
+
+
+def batch_to_xlsx(files: list[tuple[str, SchemaSpec, dict[str, Any]]]) -> bytes:
+    """Several parsed documents in one workbook: a Summary sheet, then one sheet per file."""
+    taken: set[str] = {"Summary"}
+    summary = Sheet("Summary", widths={0: 40, 1: 18, 2: 10, 3: 18, 4: 14, 5: 10, 6: 16})
+    summary.add(Cell("Documents in this workbook", TITLE))
+    summary.add(Cell("One row per file. Each file has its own sheet; a flagged line is highlighted there.", NOTE))
+    summary.blank()
+    header = summary.add(*(Cell(h, HEADER) for h in (
+        "File", "Type", "Lines", "Lines to check (qty x rate)", "Totals match", "Currency", "Total")))
+    summary.freeze_rows = header + 1
+    sheets: list[Sheet] = []
+    for name, spec, doc in files:
+        items = doc.get(spec.line_items_field) or []
+        bad = sum(1 for i in items if isinstance(i, dict) and i.get("arithmetic_ok") is False)
+        reconcile = doc.get("totals_reconcile")
+        total = next((doc[k] for k in _TOTAL_KEYS if doc.get(k) is not None), None)
+        currency = doc.get("currency")
+        summary.add(Cell(name), Cell(_TITLES.get(spec.name, "Bill of Quantities" if spec.name == "boq" else spec.name)),
+                    Cell(len(items)), Cell(bad, FLAG if bad else Style()),
+                    Cell("" if reconcile is None else ("yes" if reconcile else "NO"),
+                         Style() if reconcile is None else (GOOD if reconcile else FLAG)),
+                    Cell(currency or ""), Cell(_num(total), Style(num_format=money_format(currency))))
+        sheet_name = name.rsplit(".", 1)[0] if name.lower().endswith(".pdf") else name
+        sheets.append(boq_sheet(doc, taken, name=sheet_name) if spec.name == "boq"
+                      else line_sheet(spec, doc, taken, name=sheet_name))
+    summary.autofilter = (header, 0, len(summary.rows) - 1, 6)
+    return build_xlsx([summary, *sheets])
+
+
 # ---------------------------------------------------------------------------
 # Drawing takeoff
 # ---------------------------------------------------------------------------

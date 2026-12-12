@@ -8,7 +8,7 @@ StructuraMCP turns multi-page Bills of Quantities, supplier quotes, commercial/V
 technical spec sheets into validated JSON (and CSV) through both a **Model Context Protocol
 server** (Streamable HTTP + stdio) and a **REST API**. It runs a free deterministic parser first
 (PyMuPDF + pdfplumber) and pays for an LLM only on pages it could not read with confidence, which
-keeps cost of goods well under $0.01 per page while charging **$0.08 per parsed page**.
+keeps cost of goods well under $0.01 per page while charging **$0.03 per parsed page**.
 
 | | |
 |---|---|
@@ -16,7 +16,7 @@ keeps cost of goods well under $0.01 per page while charging **$0.08 per parsed 
 | REST | `/v1/...`, OpenAPI at `/openapi.json`, docs at `/docs` |
 | Agent discovery | `/llms.txt`, `/openapi.json`, `/.well-known/mcp.json` |
 | Schemas | `boq`, `invoice`, `quote`, `spec_sheet` |
-| Billing | $0.08/page, prepaid credits (Stripe or PayPal), Stripe metered subscriptions, or `X-Payment-Proof` per request |
+| Billing | $0.03/page, prepaid credits (Stripe or PayPal), Stripe metered subscriptions, or `X-Payment-Proof` per request |
 
 ---
 
@@ -133,7 +133,7 @@ Response (abridged):
 
 | Tool | Cost | Purpose |
 |---|---|---|
-| `parse_document(schema, pdf_url \| pdf_base64, output_format, allow_llm)` | $0.08/page | Extract a PDF into a schema; returns document, CSV, confidence, warnings, billing |
+| `parse_document(schema, pdf_url \| pdf_base64, output_format, allow_llm)` | $0.03/page | Extract a PDF into a schema; returns document, CSV, confidence, warnings, billing |
 | `validate_boq_schema(document)` | free | Strict validation + qty×rate=amount + totals reconciliation |
 | `list_schemas(include_json_schema)` | free | Schema names, versions, fingerprints, CSV columns, JSON Schemas |
 | `compare_supplier_quotes(quotes)` | free | Line up parsed quotes, cheapest supplier per line and overall |
@@ -193,7 +193,7 @@ Registry by `.github/workflows/publish-mcp-registry.yml` (run it from the Action
 {
   "name": "io.github.your-org/structura-mcp",
   "title": "StructuraMCP",
-  "description": "Convert messy construction & procurement PDFs (Bills of Quantities, supplier quotes, VAT invoices, spec sheets) into schema-strict JSON and CSV. Deterministic parsing first, LLM fallback only when needed. $0.08 per page.",
+  "description": "Convert messy construction & procurement PDFs (Bills of Quantities, supplier quotes, VAT invoices, spec sheets) into schema-strict JSON and CSV. Deterministic parsing first, LLM fallback only when needed. $0.03 per page.",
   "version": "1.0.0",
   "websiteUrl": "https://api-production-50c65b43.up.railway.app",
   "repository": { "url": "https://github.com/your-org/structura-mcp", "source": "github" },
@@ -226,7 +226,7 @@ Listing copy:
 - **Category:** Data extraction · Construction · Procurement · Finance
 - **Tagline:** BoQs, quotes and invoices from PDF to clean JSON in one tool call.
 - **Tools:** `parse_document`, `validate_boq_schema`, `list_schemas`, `compare_supplier_quotes`
-- **Pricing:** $0.08 per parsed page; validation, schema listing and quote comparison are free;
+- **Pricing:** $0.03 per parsed page; validation, schema listing and quote comparison are free;
   repeat parses of the same document within 24h are free.
 - **Auth:** API key (Bearer) or per-request Stripe payment proof (`X-Payment-Proof`).
 - **Keywords:** bill of quantities, BoQ, quantity surveying, tender, supplier quote, RFQ,
@@ -255,7 +255,9 @@ Listing copy:
 | `POST /v1/export/xlsx/markups` | – | Excel workbook of markups |
 | `POST /v1/export/xlsx` | – | Excel workbook from a parsed document: sections, live subtotals, qty × rate checks |
 | `POST /v1/export/xlsx/compare` | – | Excel comparison of parsed quotes, one sheet per supplier |
+| `POST /v1/export/xlsx/batch` | – | `{"files": [{name, schema, document}]}` (up to 50) -> one workbook: Summary sheet + one sheet per file |
 | `GET /v1/usage?month=YYYY-MM` | key | Pages, amount, cache hits, LLM pages, balance |
+| `GET /v1/usage/history?months=6` | key | Pages, free repeats and spend per month (newest first, up to 24), plus balance |
 | `POST /v1/credits/checkout` | key | Stripe Checkout URL for page credits |
 | `GET /v1/credits/paypal/config` | key | Whether PayPal is on, public client id, price, minimum pages |
 | `POST /v1/credits/paypal/order` | key | `{"pages": N}` -> PayPal `order_id` + `approve_url` (PayPal balance or card) |
@@ -304,7 +306,7 @@ Codes: `unsupported_schema`, `missing_document`, `ambiguous_document`, `invalid_
 
 ## Billing, metering & guardrails
 
-**Price:** `STRUCTURA_PRICE_PER_PAGE_USD=0.08`. Pages are counted before extraction and deducted
+**Price:** `STRUCTURA_PRICE_PER_PAGE_USD=0.03`. Pages are counted before extraction and deducted
 atomically in Redis (Lua script) from the key's credit balance; if extraction fails the pages are
 refunded. Re-parsing the same document + schema with the same key within 24h is free.
 
@@ -315,7 +317,7 @@ refunded. Re-parsing the same document + schema with the same key within 24h is 
 2. **Metered subscription** (`plan=metered`): every charge is queued and flushed to Stripe
    Billing Meters (`event_name=STRIPE_METER_EVENT_NAME`, `payload.value` = pages, idempotent
    `identifier`) by a background reporter. Create a meter in the Stripe dashboard and attach a
-   metered price of $0.08/unit to the customer's subscription. `invoice.payment_failed` /
+   metered price of $0.03/unit to the customer's subscription. `invoice.payment_failed` /
    `customer.subscription.deleted` suspend the key; `invoice.paid` reactivates it.
 3. **PayPal top-up** (for countries Stripe doesn't serve; PayPal's checkout also takes debit/credit
    cards without a PayPal account): `POST /v1/credits/paypal/order {"pages": 500}` returns an
@@ -324,7 +326,7 @@ refunded. Re-parsing the same document + schema with the same key within 24h is 
    PayPal reports the capture `COMPLETED` for exactly the stored USD amount, and only once per order
    (the webhook covers buyers who close the tab). Code: `src/billing/paypal.py`.
 4. **`X-Payment-Proof`** (no account needed): a succeeded USD Stripe PaymentIntent id. It is
-   verified once with Stripe, converted to pages at $0.08, and can't be redeemed twice; unspent
+   verified once with Stripe, converted to pages at $0.03, and can't be redeemed twice; unspent
    pages stay attached to that proof.
 
 Without credit, paid endpoints answer **HTTP 402** with `pages_required`, `amount_due_usd`,
@@ -441,7 +443,7 @@ All settings are environment variables; see [`.env.example`](.env.example). The 
 | `STRUCTURA_LLM_MODEL` | provider default | `claude-haiku-5-5` / `gpt-6-luna` |
 | `STRUCTURA_LLM_INPUT/OUTPUT_USD_PER_MTOK` | 0.10 / 0.50 | Prices used for cost accounting; set them for your model |
 | `STRUCTURA_CONFIDENCE_THRESHOLD` | 0.80 | Below this, the LLM fallback runs |
-| `STRUCTURA_PRICE_PER_PAGE_USD` | 0.08 | Revenue per page |
+| `STRUCTURA_PRICE_PER_PAGE_USD` | 0.03 | Revenue per page |
 | `STRUCTURA_MAX_LLM_COST_RATIO` | 0.25 | Breaker trips above this cost/revenue ratio |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_METER_EVENT_NAME` | – | Stripe integration |
 | `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID` | – | PayPal checkout for page credits (off while empty) |

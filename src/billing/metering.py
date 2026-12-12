@@ -10,7 +10,7 @@ Billing modes (per API key, field ``plan``):
 
 Agents without an API key can pay per request with ``X-Payment-Proof: pi_...`` (a
 succeeded Stripe PaymentIntent). The proof is verified once with Stripe, converted
-to a page balance at $0.08/page and is single-use per PaymentIntent (replay safe);
+to a page balance at $0.03/page and is single-use per PaymentIntent (replay safe);
 any unspent pages stay attached to that proof for later calls.
 
 Every charge records revenue in the margin circuit-breaker and the per-key monthly
@@ -425,6 +425,27 @@ class BillingService:
             "credit_balance_pages": await self.balance(account) if account.plan != "metered" else None,
             "price_per_page_usd": self.settings.price_per_page_usd,
         }
+
+    async def usage_history(self, account: Account, months: int = 6) -> dict[str, Any]:
+        """Pages billed, free repeats and spend for the last ``months`` calendar months, newest first."""
+        now = datetime.now(UTC)
+        year, month = now.year, now.month
+        keys = []
+        for _ in range(months):
+            keys.append(f"{year:04d}-{month:02d}")
+            year, month = (year, month - 1) if month > 1 else (year - 1, 12)
+        pipe = self.redis.pipeline()
+        for k in keys:
+            pipe.hgetall(f"{PREFIX}usage:{account.key_id}:{k}")
+        rows = []
+        for k, raw in zip(keys, await pipe.execute(), strict=True):
+            data = {(a.decode() if isinstance(a, bytes) else a): int(v) for a, v in (raw or {}).items()}
+            rows.append({"month": k, "requests": data.get("requests", 0), "pages_billed": data.get("pages", 0),
+                         "free_repeats": data.get("free_repeats", 0),
+                         "amount_usd": round(data.get("revenue_micro_usd", 0) / MICRO, 2)})
+        return {"months": rows,
+                "credit_balance_pages": await self.balance(account) if account.plan != "metered" else None,
+                "price_per_page_usd": self.settings.price_per_page_usd}
 
     # -- Stripe webhooks ---------------------------------------------------------------
     async def handle_stripe_event(self, event: dict[str, Any]) -> str:

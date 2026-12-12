@@ -28,9 +28,9 @@ Base URL: {BASE_URL}
 - Scanned drawings (image-only PDFs) are read too, on the server with OpenCV and Tesseract (no paid AI): the scan is straightened, walls and rooms found, room names, written areas, tags and the scale read. Each page says method "scan" and each room has a confidence 0-1.
 - POST /v1/takeoff/overlay (same fields) -> the drawing PDF with the takeoff drawn on it as editable markups (rooms shaded and labelled, counted symbols circled, legend). Free after a takeoff of the same file within 24h
 - POST /v1/takeoff/markups (same fields) -> markups already on the drawing from Bluebeam/Acrobat (counts, lengths, areas, by subject and colour, using each markup's calibration). Billed per page. POST /v1/export/xlsx/markups -> Excel (free)
-- POST /v1/export/xlsx {schema, document} -> Excel workbook with live totals; POST /v1/export/xlsx/compare [quotes] -> comparison workbook  (free)
+- POST /v1/export/xlsx {schema, document} -> Excel workbook with live totals; POST /v1/export/xlsx/compare [quotes] -> comparison workbook; POST /v1/export/xlsx/batch {files: [{name, schema, document}]} -> one workbook for up to 50 documents  (free)
 - POST /v1/keys {"email": "..."}  (free API key with trial pages)
-- GET  /v1/usage, POST /v1/credits/checkout {"pages": 500}  (Stripe card checkout)
+- GET  /v1/usage, GET /v1/usage/history?months=6, POST /v1/credits/checkout {"pages": 500}  (Stripe card checkout)
 - PayPal top-up (PayPal balance or debit/credit card): POST /v1/credits/paypal/order {"pages": 500} -> {order_id, approve_url}; open approve_url and pay; then POST /v1/credits/paypal/capture {"order_id": "..."} -> {status, pages_added, credit_balance_pages}. Capturing twice never adds pages twice. GET /v1/credits/paypal/config shows whether PayPal is on.
 
 ## Schemas

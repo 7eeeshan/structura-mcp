@@ -97,6 +97,8 @@ def _settings(tmp_path, **paypal: str) -> Settings:
         STRUCTURA_FAILURE_LOG=str(tmp_path / "failed.jsonl"),
         STRUCTURA_PUBLIC_BASE_URL="https://structura.test",
         STRIPE_WEBHOOK_SECRET="whsec_test",
+        STRUCTURA_PRICE_PER_PAGE_USD=0.08,
+        STRUCTURA_FREE_TRIAL_PAGES=0,
         **paypal,
     )
 

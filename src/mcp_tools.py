@@ -33,7 +33,7 @@ Workflow: call list_schemas once, then parse_document with schema=<name> and eit
 pdf_url (public https link to the PDF) or pdf_base64. Check `confidence` and
 `needs_review`; values below ~0.8 deserve a human glance. Use validate_boq_schema to
 check arithmetic (qty x rate = amount) and totals of a BoQ you produced or edited.
-Billing: $0.08 per parsed page; re-parsing the same document+schema within 24h is free.
+Billing: $0.03 per parsed page; re-parsing the same document+schema within 24h is free.
 No API key yet? POST /v1/keys with {"email": "..."} on this server returns one with free trial pages.
 For drawings, takeoff_drawing measures rooms, areas, lengths and symbol counts at the sheet's scale.
 read_drawing_markups lists the Bluebeam/Acrobat markups already on a drawing (counts, lengths, areas).

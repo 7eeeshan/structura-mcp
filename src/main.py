@@ -22,7 +22,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastmcp.utilities.lifespan import combine_lifespans
@@ -117,6 +117,18 @@ class ExportRequest(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class BatchFile(BaseModel):
+    name: str = Field(..., max_length=200, description="File name to show in the workbook")
+    schema_name: str = Field(..., alias="schema", description="boq | invoice | quote | spec_sheet")
+    document: dict[str, Any] = Field(..., description="The 'document' object returned by /v1/parse")
+
+    model_config = {"populate_by_name": True}
+
+
+class BatchExportRequest(BaseModel):
+    files: list[BatchFile] = Field(..., min_length=1, max_length=50)
+
+
 class CheckoutRequest(BaseModel):
     pages: int = Field(..., ge=10, le=1_000_000, description="Number of page credits to buy")
 
@@ -190,7 +202,7 @@ def create_app(services: Services | None = None) -> FastAPI:
         title="StructuraMCP",
         version="1.0.0",
         summary="PDF Bills of Quantities, quotes, invoices and spec sheets to schema-strict JSON/CSV.",
-        description="Pay-per-page ($0.08) extraction API with a Model Context Protocol endpoint at /mcp. "
+        description="Pay-per-page ($0.03) extraction API with a Model Context Protocol endpoint at /mcp. "
                     "Agents: read /llms.txt first.",
         lifespan=combine_lifespans(app_lifespan, mcp_app.lifespan),
     )
@@ -423,6 +435,24 @@ def create_app(services: Services | None = None) -> FastAPI:
         return Response(document_to_xlsx(spec, model), media_type=xlsx_type,
                         headers={"Content-Disposition": f'attachment; filename="structura-{spec.name}.xlsx"'})
 
+    @app.post("/v1/export/xlsx/batch", tags=["export"],
+              summary="One Excel workbook for several parsed documents (free)",
+              response_class=Response, responses={200: {"content": {xlsx_type: {}}}})
+    async def export_batch_xlsx(body: BatchExportRequest) -> Response:
+        from src.exports.xlsx_export import batch_to_xlsx
+
+        files = []
+        for f in body.files:
+            spec = resolve_schema(f.schema_name)
+            if spec is None or spec.name not in ("boq", "quote", "invoice", "spec_sheet"):
+                raise AgentError("unsupported_schema", f"'{f.schema_name}' can't go in a combined workbook.",
+                                 "Use boq, quote, invoice or spec_sheet documents.")
+            model = _validated(spec.root_model, f.document,
+                               f"Send the 'document' object returned for schema={spec.name} ({f.name}).")
+            files.append((f.name, spec, model.model_dump(mode="json")))
+        return Response(batch_to_xlsx(files), media_type=xlsx_type,
+                        headers={"Content-Disposition": 'attachment; filename="structura-documents.xlsx"'})
+
     @app.post("/v1/export/xlsx/compare", tags=["export"], summary="Excel comparison of parsed supplier quotes (free)",
               response_class=Response, responses={200: {"content": {xlsx_type: {}}}})
     async def export_comparison_xlsx(quotes: list[dict[str, Any]]) -> Response:
@@ -494,6 +524,11 @@ def create_app(services: Services | None = None) -> FastAPI:
     async def usage(month: str | None = None, account: Account = Depends(keyed_account),
                     svc: Services = Depends(services_dep)) -> dict[str, Any]:
         return await svc.billing.usage(account, month)
+
+    @app.get("/v1/usage/history", tags=["billing"], summary="Pages and spend for recent months")
+    async def usage_history(months: int = Query(6, ge=1, le=24), account: Account = Depends(keyed_account),
+                            svc: Services = Depends(services_dep)) -> dict[str, Any]:
+        return await svc.billing.usage_history(account, months)
 
     @app.post("/v1/credits/checkout", tags=["billing"], summary="Create a Stripe Checkout link to buy page credits")
     async def credits_checkout(body: CheckoutRequest, account: Account = Depends(keyed_account),

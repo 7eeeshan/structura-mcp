@@ -35,6 +35,12 @@
   h2 { font-size:18px; margin:0 0 4px; }
   h3 { font-size:15px; margin:18px 0 6px; }
   .actions { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  #drop { margin-top:12px; border:2px dashed var(--line); border-radius:10px; padding:18px; text-align:center; color:var(--muted); cursor:pointer; }
+  #drop.over { border-color:var(--accent); color:var(--text); background:rgba(245,165,36,.06); }
+  #queue { list-style:none; padding:0; margin:10px 0 0; font-size:14px; }
+  #queue li { padding:3px 0; }
+  .stat { font-size:22px; font-weight:700; display:block; }
+  .stats { display:flex; gap:24px; flex-wrap:wrap; margin:8px 0; }
 </style>
 </head>
 <body>
@@ -66,7 +72,28 @@
       </label>
       <button id="go">Read PDFs</button>
     </div>
+    <div id="drop" tabindex="0">Drop PDFs here, or click to choose. Read up to 50 at once and download them all as one Excel workbook.</div>
     <div id="msg" class="msg muted">Each page read uses one page from your balance. The same file again within 24 hours is free.</div>
+    <ul id="queue"></ul>
+  </div>
+
+  <div id="account" class="panel" style="display:none">
+    <h2>Your account</h2>
+    <div class="stats">
+      <div><span class="stat" id="acct-left">-</span><span class="muted">pages left</span></div>
+      <div><span class="stat" id="acct-used">-</span><span class="muted">pages used this month</span></div>
+      <div><span class="stat" id="acct-spent">-</span><span class="muted">spent this month</span></div>
+      <div><span class="stat" id="acct-free">-</span><span class="muted">free repeat reads this month</span></div>
+    </div>
+    <div class="actions"><button id="acct-refresh" class="ghost" type="button">Refresh</button><button id="acct-history" class="ghost" type="button">Show the last 6 months</button></div>
+    <div id="acct-table"></div>
+  </div>
+
+  <div id="batch" class="panel" style="display:none">
+    <h2>All documents in one workbook</h2>
+    <p class="muted">A Summary sheet lists every file with its line count, lines to check and whether the totals match, then each file gets its own sheet. Free.</p>
+    <div class="actions"><button id="batchxlsx">Download all as one Excel</button></div>
+    <div id="batchmsg" class="msg muted"></div>
   </div>
 
   <div id="signup" class="panel">
@@ -191,7 +218,11 @@ function baseName(name) { return name.replace(/\.pdf$/i, ""); }
 
 function failure(r, data) {
   const e = data.error || data;
-  if (r.status === 402) return new Error("No pages left on this key (" + (e.pages_required || "?") + " needed). Ask us to top up your balance.");
+  if (r.status === 402) {
+    const err = new Error("Not enough pages left on this key (" + (e.pages_required || "?") + " needed). Buy pages below, then read the rest.");
+    err.noPages = true;
+    return err;
+  }
   if (r.status === 401 || r.status === 403) return new Error("This access key wasn't accepted. Check it and try again.");
   return new Error((e.message || "The server couldn't read this file.") + (e.hint ? " " + e.hint : ""));
 }
@@ -332,6 +363,11 @@ async function render(entry) {
 
 $("schema").addEventListener("change", () => { $("scalewrap").style.display = ["takeoff", "markups"].includes($("schema").value) ? "" : "none"; });
 
+function queueLine(text, cls) {
+  const li = document.createElement("li"); li.textContent = text; li.className = cls || "muted";
+  $("queue").appendChild(li); return li;
+}
+
 $("go").onclick = async () => {
   const key = keyInput.value.trim();
   const files = [...$("files").files];
@@ -340,35 +376,110 @@ $("go").onclick = async () => {
   if (!files.length) return setMsg("Choose at least one PDF.", "err");
   localStorage.setItem("structura_key", key);
   $("go").disabled = true;
-  let done = 0;
-  for (const file of files) {
-    setMsg(`Reading ${file.name} (${done + 1} of ${files.length})...`);
+  $("queue").innerHTML = "";
+  const lines = files.map(f => queueLine("Waiting: " + f.name));
+  let done = 0, failed = 0, stopped = false;
+  for (const [i, file] of files.entries()) {
+    if (stopped) { lines[i].textContent = "Not read: " + file.name; continue; }
+    setMsg(`Reading ${file.name} (${i + 1} of ${files.length})...`);
+    lines[i].textContent = "Reading: " + file.name; lines[i].className = "";
     try {
       if (schema === "takeoff") {
         const scale = $("scale").value.trim();
         renderTakeoff(file.name, await readTakeoff(file, key, scale), file, key, scale);
-        done++;
-        continue;
-      }
-      if (schema === "markups") {
+      } else if (schema === "markups") {
         renderMarkups(file.name, await readTakeoff(file, key, $("scale").value.trim(), "/v1/takeoff/markups"));
-        done++;
-        continue;
+      } else {
+        const result = await readOne(file, schema, key);
+        const entry = { name: file.name, schema, result };
+        parsed.push(entry);
+        await render(entry);
       }
-      const result = await readOne(file, schema, key);
-      const entry = { name: file.name, schema, result };
-      parsed.push(entry);
-      await render(entry);
       done++;
+      lines[i].textContent = "Read: " + file.name; lines[i].className = "ok";
     } catch (e) {
-      setMsg(`${file.name}: ${e.message}`, "err");
-      $("go").disabled = false;
-      return;
+      failed++;
+      lines[i].textContent = file.name + ": " + e.message; lines[i].className = "err";
+      if (e.noPages) {
+        stopped = true;
+        $("buy").style.display = "";
+        setupPayPal();
+        $("buy").scrollIntoView({ behavior: "smooth" });
+      }
     }
   }
-  setMsg(`Done: ${done} file${done === 1 ? "" : "s"} read.`, "ok");
+  const skipped = files.length - done - failed;
+  setMsg(`Done: ${done} of ${files.length} file${files.length === 1 ? "" : "s"} read`
+         + (failed ? `, ${failed} with a problem (see the list below)` : "")
+         + (skipped ? `, ${skipped} not read yet` : "") + ".", failed ? "warn" : "ok");
   $("go").disabled = false;
   $("compare").style.display = parsed.filter(p => p.schema === "quote").length >= 2 ? "" : "none";
+  $("batch").style.display = parsed.length ? "" : "none";
+  loadAccount();
+};
+
+// -- Drag and drop -------------------------------------------------------------------------
+(() => {
+  const drop = $("drop");
+  drop.onclick = () => $("files").click();
+  drop.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); $("files").click(); } };
+  ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, (ev) => { ev.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(t => drop.addEventListener(t, () => drop.classList.remove("over")));
+  drop.addEventListener("drop", (ev) => {
+    ev.preventDefault();
+    const pdfs = [...ev.dataTransfer.files].filter(f => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+    if (!pdfs.length) return setMsg("Only PDF files can be read.", "err");
+    const dt = new DataTransfer(); pdfs.forEach(f => dt.items.add(f));
+    $("files").files = dt.files;
+    setMsg(`${pdfs.length} PDF${pdfs.length === 1 ? "" : "s"} ready. Press Read PDFs.`);
+  });
+  $("files").addEventListener("change", () => {
+    const n = $("files").files.length;
+    if (n) setMsg(`${n} PDF${n === 1 ? "" : "s"} ready. Press Read PDFs.`);
+  });
+})();
+
+// -- Account: pages left, this month's use and history --------------------------------------
+function money(v) { return "US$" + (Number(v) || 0).toFixed(2); }
+async function keyGet(path) {
+  const key = keyInput.value.trim();
+  if (!key) return null;
+  const r = await fetch(path, { headers: { "Authorization": "Bearer " + key } });
+  if (!r.ok) return null;
+  return r.json();
+}
+async function loadAccount() {
+  const u = await keyGet("/v1/usage").catch(() => null);
+  if (!u) { $("account").style.display = "none"; return; }
+  $("account").style.display = "";
+  $("acct-left").textContent = u.credit_balance_pages ?? "billed monthly";
+  $("acct-used").textContent = u.pages_billed;
+  $("acct-spent").textContent = money(u.amount_usd);
+  $("acct-free").textContent = u.free_repeats;
+  if (u.credit_balance_pages !== null && u.credit_balance_pages !== undefined && u.credit_balance_pages < 10) setupPayPal();
+}
+$("acct-refresh").onclick = loadAccount;
+$("acct-history").onclick = async () => {
+  const h = await keyGet("/v1/usage/history?months=6").catch(() => null);
+  if (!h) { $("acct-table").innerHTML = '<div class="err">The history couldn\'t be loaded. Check your key.</div>'; return; }
+  $("acct-table").innerHTML = `<div class="tablewrap"><table><thead><tr><th>Month</th><th class="num">Reads</th><th class="num">Pages used</th><th class="num">Free repeats</th><th class="num">Spent</th></tr></thead><tbody>
+    ${h.months.map(m => `<tr><td>${esc(m.month)}</td><td class="num">${esc(m.requests)}</td><td class="num">${esc(m.pages_billed)}</td><td class="num">${esc(m.free_repeats)}</td><td class="num">${esc(money(m.amount_usd))}</td></tr>`).join("")}
+    </tbody></table></div>`;
+};
+keyInput.addEventListener("change", loadAccount);
+loadAccount();
+
+// -- All documents in one workbook ----------------------------------------------------------
+$("batchxlsx").onclick = async () => {
+  const files = parsed.slice(-50).map(p => ({ name: p.name, schema: p.schema, document: p.result.document }));
+  if (!files.length) return;
+  $("batchxlsx").disabled = true;
+  $("batchmsg").textContent = "Making the workbook..."; $("batchmsg").className = "msg muted";
+  try {
+    await downloadXlsx("/v1/export/xlsx/batch", { files }, "structura-documents.xlsx");
+    $("batchmsg").textContent = `Workbook with ${files.length} document${files.length === 1 ? "" : "s"} downloaded.`; $("batchmsg").className = "msg ok";
+  } catch (e) { $("batchmsg").textContent = e.message; $("batchmsg").className = "msg err"; }
+  $("batchxlsx").disabled = false;
 };
 
 $("cmp").onclick = async () => {

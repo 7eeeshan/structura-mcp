@@ -1,6 +1,6 @@
 """Margin circuit-breaker and per-key spend caps.
 
-Two independent protections keep LLM spend from eating the $0.08/page margin:
+Two independent protections keep LLM spend from eating the $0.03/page margin:
 
 * ``MarginCircuitBreaker`` keeps rolling per-minute buckets of revenue and upstream
   LLM cost in Redis. When LLM cost exceeds ``STRUCTURA_MAX_LLM_COST_RATIO`` (25%) of

@@ -93,6 +93,8 @@
     <tr><td>Supplier quotes compared side by side</td><td class="yes">Free</td><td>Not offered</td></tr>
     <tr><td>Measured takeoff from drawings</td><td class="yes">Built in</td><td>Not offered</td></tr>
     <tr><td>Excel workbook output</td><td class="yes">Free</td><td>Usually extra work</td></tr>
+    <tr><td>Up to 50 PDFs at once, all in one Excel workbook with a summary sheet</td><td class="yes">Free</td><td>You merge the files</td></tr>
+    <tr><td>Pages left, monthly use and spend on the browser page</td><td class="yes">Built in</td><td>Often only in a billing console</td></tr>
     <tr><td>MCP server for Claude, Cursor and VS Code</td><td class="yes">Included</td><td>Sometimes</td></tr>
   </table></div>
 
@@ -102,7 +104,7 @@
   <h2 id="start">Start in three steps</h2>
   <ol class="steps">
     <li><b>Get a free key</b> with your email below. Save it with the Copy or Download button, because it is shown only once.</li>
-    <li><b>Read your first PDF</b> on the <a href="/app">browser page</a>, or call the API or MCP server with your key.</li>
+    <li><b>Read your PDFs</b> on the <a href="/app">browser page</a>: drop in one or many, then download each as Excel or all of them as one workbook. Or call the API or MCP server with your key.</li>
     <li><b>Buy more pages</b> when you need them, with PayPal or a debit or credit card through PayPal. No subscription.</li>
   </ol>
 
@@ -150,6 +152,8 @@
   <h2>Questions</h2>
   <details><summary>Which documents can it read?</summary><p>Bills of Quantities, supplier quotations, invoices and tax invoices, technical data sheets, CAD and scanned floor plans for takeoff, and Bluebeam or Acrobat markups.</p></details>
   <details><summary>What do I pay for?</summary><p>Each page read uses one page from your balance. Reading the same file again within 24 hours is free, and validation, quote comparison and Excel export are always free.</p></details>
+  <details><summary>Can I read many files at once?</summary><p>Yes. Drop up to 50 PDFs on the browser page. If one file has a problem, the others still get read, and you can download them all in one Excel workbook with a summary sheet. The workbook is free.</p></details>
+  <details><summary>How do I see how many pages I have left?</summary><p>The browser page shows your pages left, the pages used and money spent this month, and the last six months. The API has the same at /v1/usage and /v1/usage/history.</p></details>
   <details><summary>What if a read fails?</summary><p>If a document can't be read, the pages charged for it go back to your balance.</p></details>
   <details><summary>How do I pay?</summary><p>With PayPal, using your PayPal balance or a debit or credit card on PayPal's checkout. Your pages are added as soon as the payment completes.</p></details>
   <details><summary>Can my AI agent use it?</summary><p>Yes. Add the MCP server above to Claude, Cursor, VS Code or any MCP client, with your key in the Authorization header.</p></details>

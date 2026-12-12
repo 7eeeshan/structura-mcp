@@ -185,3 +185,40 @@ def test_export_endpoints(services) -> None:
 
         page = client.get("/app").text
         assert "/v1/export/xlsx" in page and "/v1/export/xlsx/compare" in page and "/v1/takeoff" in page
+
+
+def test_batch_workbook_has_summary_and_one_sheet_per_file() -> None:
+    from src.exports.xlsx_export import batch_to_xlsx
+
+    spec_b, boq = parsed(omani_boq("split"), "boq")
+    spec_i, inv = parsed(omani_vat_invoice(), "invoice")
+    q = quote("Gulf Steel", {"C1": 1.7})
+    data = batch_to_xlsx([("site-a.pdf", spec_b, boq.model_dump(mode="json")),
+                          ("inv-0412.pdf", spec_i, inv.model_dump(mode="json")),
+                          ("gulf.pdf", SCHEMAS["quote"], q.model_dump(mode="json"))])
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        sheets = [n for n in zf.namelist() if n.startswith("xl/worksheets/sheet")]
+        workbook = zf.read("xl/workbook.xml").decode()
+    assert len(sheets) == 4
+    assert 'name="Summary"' in workbook and 'name="site-a"' in workbook and 'name="inv-0412"' in workbook
+    summary = cells(data, 1)
+    assert any(c["v"] == "site-a.pdf" for c in summary.values())
+    assert any(c["v"] == "Invoice" for c in summary.values())
+
+
+def test_batch_export_endpoint(services) -> None:
+    from fastapi.testclient import TestClient
+
+    from src.main import create_app
+
+    _, boq = parsed(omani_boq("split"), "boq")
+    files = [{"name": "a.pdf", "schema": "boq", "document": boq.model_dump(mode="json")},
+             {"name": "b.pdf", "schema": "quote", "document": quote("B", {"X": 2}).model_dump(mode="json")}]
+    with TestClient(create_app(services)) as client:
+        r = client.post("/v1/export/xlsx/batch", json={"files": files})
+        assert r.status_code == 200, r.text
+        assert r.headers["content-type"] == XLSX and r.content[:2] == b"PK"
+        assert client.post("/v1/export/xlsx/batch", json={"files": []}).status_code in (400, 422)
+        bad = client.post("/v1/export/xlsx/batch", json={"files": [{**files[0], "schema": "takeoff"}]})
+        assert bad.status_code in (400, 404, 422)
+        assert "/v1/export/xlsx/batch" in client.get("/app").text

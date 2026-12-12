@@ -256,6 +256,20 @@ def test_parse_upload_charges_pages_and_repeat_is_free(client, sample_pdfs):
     assert usage["pages_billed"] == 2 and usage["amount_usd"] == 0.16 and usage["free_repeats"] == 1
     assert usage["credit_balance_pages"] == 3
 
+    history = client.get("/v1/usage/history?months=3", headers=bearer(key)).json()
+    assert [m["pages_billed"] for m in history["months"]] == [2, 0, 0]
+    assert history["months"][0]["amount_usd"] == 0.16 and history["months"][0]["free_repeats"] == 1
+    assert history["credit_balance_pages"] == 3
+    assert client.get("/v1/usage/history").status_code == 401
+    assert client.get("/v1/usage/history?months=99", headers=bearer(key)).status_code == 422
+
+
+def test_default_price_and_free_pages():
+    from src.config import Settings
+
+    fresh = Settings()
+    assert fresh.price_per_page_usd == 0.03 and fresh.free_trial_pages == 25
+
 
 def test_parse_csv_output(client, sample_pdfs):
     key = new_key(client)
