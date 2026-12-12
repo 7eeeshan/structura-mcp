@@ -3,133 +3,349 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>StructuraMCP: construction PDFs to schema-strict JSON</title>
-<meta name="description" content="Turn Bills of Quantities, supplier quotes, invoices and spec sheets into validated JSON or CSV. REST API and MCP server. {FREE_TRIAL_PAGES} free pages, then ${PRICE_PER_PAGE} per page.">
+<title>StructuraMCP: read and check Bills of Quantities, quotes, invoices and drawings</title>
+<meta name="description" content="Turn Bills of Quantities, supplier quotes, invoices, spec sheets and drawings into checked Excel, CSV or JSON. Compare bill revisions and quotes. REST API and MCP server. {FREE_TRIAL_PAGES} free pages, then ${PRICE_PER_PAGE} per page.">
 <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#0e1116; --panel:#161b22; --line:#2a313c; --text:#e6e9ef; --muted:#9aa4b2; --accent:#f5a524; --ok:#3fb950; --err:#f85149; }
+  :root {
+    --paper:#eef2f5; --sheet:#ffffff; --ink:#10223a; --ink-2:#4a5b70; --rule:#cfd9e2; --grid:#dde6ee;
+    --marker:#ffd23f; --marker-soft:#fff3c2; --go:#1f7a52; --stop:#b8402a; --blue:#1d4ed8;
+    --head:"Archivo", "Arial Narrow", system-ui, sans-serif;
+    --body:"Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font:16px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width:880px; margin:0 auto; padding:56px 24px 80px; }
-  .brand { font-weight:700; letter-spacing:.02em; color:var(--accent); }
-  h1 { font-size:clamp(30px,5vw,44px); line-height:1.15; margin:14px 0 14px; }
-  .lead { color:var(--muted); font-size:18px; max-width:640px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin:32px 0; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
-  .card b { display:block; margin-bottom:4px; }
-  .card span { color:var(--muted); font-size:14px; }
-  h2 { font-size:22px; margin:44px 0 12px; }
-  form { display:flex; gap:8px; flex-wrap:wrap; }
-  input { flex:1 1 240px; padding:12px 14px; border-radius:8px; border:1px solid var(--line); background:#0b0e13; color:var(--text); font-size:16px; }
-  button { padding:12px 18px; border-radius:8px; border:0; background:var(--accent); color:#111; font-weight:700; font-size:16px; cursor:pointer; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:17px/1.6 var(--body); }
+  a { color:var(--blue); }
+  :focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+  .wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+
+  .nav { position:sticky; top:0; z-index:10; background:rgba(238,242,245,.92); backdrop-filter:blur(8px); border-bottom:1px solid var(--rule); }
+  .nav .wrap { display:flex; align-items:center; gap:24px; height:60px; }
+  .logo { font:800 20px/1 var(--head); font-stretch:115%; color:var(--ink); text-decoration:none; letter-spacing:-.01em; }
+  .logo b { display:inline-block; width:12px; height:12px; background:var(--marker); border:2px solid var(--ink); margin-right:8px; transform:rotate(45deg); }
+  .nav nav { display:flex; gap:20px; margin-left:auto; }
+  .nav nav a { color:var(--ink-2); text-decoration:none; font-weight:600; font-size:15px; }
+  .nav nav a:hover { color:var(--ink); }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:12px 20px; border-radius:6px; border:2px solid var(--ink);
+         background:var(--ink); color:#fff; font:700 16px/1 var(--body); text-decoration:none; cursor:pointer; }
+  .btn:hover { background:#1c3557; }
+  .btn.light { background:transparent; color:var(--ink); }
+  .btn.light:hover { background:var(--sheet); }
+  .btn.small { padding:9px 14px; font-size:15px; }
   button:disabled { opacity:.6; cursor:wait; }
-  .msg { margin-top:12px; font-size:15px; min-height:1.5em; }
-  .msg.err { color:var(--err); } .msg.ok { color:var(--ok); }
-  pre { background:#0b0e13; border:1px solid var(--line); border-radius:8px; padding:14px; overflow-x:auto; font-size:13.5px; color:#d6dde8; }
-  code { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
-  .keybox { display:none; margin-top:14px; }
-  .price { font-size:28px; font-weight:700; }
-  .muted { color:var(--muted); }
-  footer { margin-top:56px; color:var(--muted); font-size:14px; border-top:1px solid var(--line); padding-top:18px; }
-  a { color:var(--accent); }
-  .cta { display:flex; gap:10px; flex-wrap:wrap; margin-top:22px; }
-  .btn { display:inline-block; padding:12px 18px; border-radius:8px; background:var(--accent); color:#111; font-weight:700; text-decoration:none; }
-  .btn.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
-  .tablewrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
-  table { border-collapse:collapse; width:100%; font-size:14px; }
-  th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
-  th { background:#0b0e13; color:var(--muted); font-weight:600; }
-  td.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  tr.bad td { background:rgba(248,81,73,.12); }
-  .yes { color:var(--ok); font-weight:700; } .no { color:var(--err); font-weight:700; }
-  ol.steps { padding-left:20px; } ol.steps li { margin:8px 0; }
-  details { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 16px; margin:8px 0; }
-  summary { cursor:pointer; font-weight:600; }
-  details p { color:var(--muted); margin:8px 0 2px; }
+
+  .hero { background-image:linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+          background-size:28px 28px; border-bottom:1px solid var(--rule); }
+  .hero .wrap { display:grid; grid-template-columns:1fr 1.05fr; gap:48px; align-items:center; padding-top:72px; padding-bottom:80px; }
+  h1 { font:800 clamp(38px,5.4vw,64px)/1.02 var(--head); font-stretch:112%; letter-spacing:-.025em; margin:0 0 22px; }
+  .lead { font-size:19px; color:var(--ink-2); max-width:34em; margin:0 0 28px; }
+  .cta { display:flex; gap:12px; flex-wrap:wrap; }
+  .fine { color:var(--ink-2); font-size:15px; margin-top:16px; }
+
+  .sheet { background:var(--sheet); border:1px solid var(--rule); border-radius:4px; box-shadow:12px 12px 0 -1px var(--ink); padding:22px 22px 18px; position:relative; }
+  .sheet h3 { font:700 15px/1.3 var(--head); font-stretch:110%; margin:0 0 2px; }
+  .sheet .sub { color:var(--ink-2); font-size:14px; margin:0 0 14px; }
+  table { border-collapse:collapse; width:100%; font-size:14.5px; }
+  th, td { padding:8px 10px; text-align:left; vertical-align:top; border-bottom:1px solid var(--rule); }
+  th { font-weight:700; color:var(--ink-2); font-size:13px; border-bottom:2px solid var(--ink); }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .hl td { background:var(--marker-soft); }
+  .hl td.amt { background:linear-gradient(transparent 18%, var(--marker) 18%, var(--marker) 82%, transparent 82%); }
+  .note { position:absolute; right:-14px; top:132px; background:var(--marker); color:var(--ink); font:700 13px/1.25 var(--body);
+          padding:8px 10px; border:2px solid var(--ink); border-radius:4px; transform:rotate(2deg); max-width:150px; }
+  .ok { color:var(--go); font-weight:700; } .bad { color:var(--stop); font-weight:700; }
+  @media (prefers-reduced-motion:no-preference) {
+    .note { animation:mark .5s .5s both ease-out; }
+    @keyframes mark { from { opacity:0; transform:rotate(2deg) translateY(6px); } to { opacity:1; transform:rotate(2deg); } }
+  }
+
+  section { padding:84px 0; border-bottom:1px solid var(--rule); }
+  section.white { background:var(--sheet); }
+  h2 { font:800 clamp(28px,3.4vw,40px)/1.1 var(--head); font-stretch:108%; letter-spacing:-.02em; margin:0 0 14px; max-width:22em; }
+  .intro { color:var(--ink-2); max-width:40em; margin:0 0 40px; font-size:18px; }
+
+  .jobs { display:grid; grid-template-columns:repeat(4,1fr); border-top:2px solid var(--ink); }
+  .job { padding:22px 22px 8px 0; }
+  .job + .job { padding-left:22px; border-left:1px solid var(--rule); }
+  .job h3 { font:700 20px/1.2 var(--head); font-stretch:110%; margin:0 0 14px; }
+  .job ul { list-style:none; margin:0; padding:0; }
+  .job li { margin:0 0 14px; }
+  .job li b { font-size:16px; }
+  .job li span:last-child { display:block; color:var(--ink-2); font-size:15px; }
+  .new { display:inline-block; background:var(--marker); border:1px solid var(--ink); border-radius:3px; font-size:12px; font-weight:700; padding:0 5px; margin-left:6px; vertical-align:2px; }
+
+  .split { display:grid; grid-template-columns:1fr 1fr; gap:40px; align-items:start; }
+  pre { background:var(--ink); color:#e8eef6; border-radius:6px; padding:16px 18px; overflow-x:auto; font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; margin:0; }
+  pre .c { color:#9fb3c8; }
+
+  .vs th:nth-child(2), .vs td:nth-child(2) { background:#f3f8f5; }
+  .vs td:first-child { font-weight:600; }
+  .tablewrap { overflow-x:auto; border:1px solid var(--rule); border-radius:4px; background:var(--sheet); }
+
+  .figures { display:grid; grid-template-columns:repeat(3,1fr); gap:24px; }
+  .figures div { border-top:2px solid var(--ink); padding-top:12px; }
+  .figures strong { font:800 44px/1 var(--head); font-stretch:112%; display:block; margin-bottom:6px; }
+  .figures span { color:var(--ink-2); font-size:15px; }
+
+  .price { display:grid; grid-template-columns:1.1fr 1fr; border:2px solid var(--ink); border-radius:6px; background:var(--sheet); overflow:hidden; }
+  .price > div { padding:30px; }
+  .price > div + div { border-left:1px solid var(--rule); background:#f8fafb; }
+  .big { font:800 64px/1 var(--head); font-stretch:115%; letter-spacing:-.03em; }
+  .big small { font:600 18px var(--body); color:var(--ink-2); letter-spacing:0; }
+  .free { list-style:none; padding:0; margin:20px 0 0; }
+  .free li { padding:7px 0; border-top:1px solid var(--rule); }
+  .free li::before { content:""; display:inline-block; width:9px; height:9px; background:var(--go); border-radius:50%; margin-right:10px; }
+  label { display:block; font-weight:600; font-size:15px; margin:0 0 6px; }
+  input { width:100%; padding:12px 14px; border-radius:6px; border:1px solid #aebccb; background:#fff; color:var(--ink); font:16px var(--body); }
+  .calc { font-size:15px; color:var(--ink-2); margin:10px 0 18px; min-height:3em; }
+  .calc b { color:var(--ink); font-size:22px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  .row > * { flex:1 1 200px; }
+  .row > .btn { flex:0 0 auto; }
+  .msg { margin-top:10px; font-size:15px; min-height:1.5em; }
+  .msg.err { color:var(--stop); } .msg.ok { color:var(--go); }
+
+  ol.steps { counter-reset:s; list-style:none; padding:0; margin:0 0 32px; display:grid; grid-template-columns:repeat(3,1fr); gap:24px; }
+  ol.steps li { counter-increment:s; border-top:2px solid var(--ink); padding-top:14px; color:var(--ink-2); }
+  ol.steps li::before { content:counter(s); font:800 30px/1 var(--head); color:var(--ink); display:block; margin-bottom:8px; }
+  ol.steps b { color:var(--ink); }
+  .keybox { display:none; margin-top:16px; background:var(--marker-soft); border:1px solid #e6c64a; border-radius:6px; padding:14px; }
+  .keybox code { word-break:break-all; font-size:15px; }
+  .tabs { display:flex; gap:6px; }
+  .tabs button { background:transparent; border:1px solid var(--rule); border-bottom:0; border-radius:6px 6px 0 0; padding:8px 14px; font:600 14px var(--body); color:var(--ink-2); cursor:pointer; }
+  .tabs button[aria-selected="true"] { background:var(--ink); border-color:var(--ink); color:#fff; }
+  .tabs + pre, .tabs ~ pre { border-top-left-radius:0; }
+
+  details { border-top:1px solid var(--rule); padding:14px 0; }
+  details:last-of-type { border-bottom:1px solid var(--rule); }
+  summary { cursor:pointer; font-weight:700; font-size:17px; }
+  details p { color:var(--ink-2); margin:8px 0 0; max-width:44em; }
+
+  footer { padding:36px 0 56px; color:var(--ink-2); font-size:15px; }
+  footer .wrap { display:flex; gap:24px; flex-wrap:wrap; justify-content:space-between; }
+
+  @media (max-width:900px) {
+    .hero .wrap, .split, .price { grid-template-columns:1fr; }
+    .price > div + div { border-left:0; border-top:1px solid var(--rule); }
+    .jobs { grid-template-columns:1fr 1fr; }
+    .job:nth-child(3) { padding-left:0; border-left:0; }
+    .note { right:8px; top:auto; bottom:-18px; }
+    .nav nav { display:none; }
+    .nav .btn { margin-left:auto; }
+  }
+  @media (max-width:620px) {
+    .jobs, .figures, ol.steps { grid-template-columns:1fr; }
+    .job + .job { padding-left:0; border-left:0; border-top:1px solid var(--rule); }
+    section { padding:60px 0; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <div class="brand">StructuraMCP</div>
-  <h1>Construction and procurement PDFs, straight into clean JSON.</h1>
-  <p class="lead">Send a Bill of Quantities, a supplier quote, an invoice or a spec sheet. Get back JSON or CSV that is validated against a strict schema, with line items, units, quantities, rates and totals checked. Use it from any AI agent over MCP, or from your own code over REST.</p>
-  <div class="cta">
-    <a class="btn" href="/app">Try it in your browser</a>
-    <a class="btn ghost" href="#start">Get a free key</a>
-    <a class="btn ghost" href="#checks">What we check</a>
+<header class="nav">
+  <div class="wrap">
+    <a class="logo" href="/"><b></b>StructuraMCP</a>
+    <nav aria-label="Sections">
+      <a href="#features">Features</a><a href="#compare">Compared</a><a href="#pricing">Pricing</a><a href="#start">Quick start</a><a href="#faq">Questions</a>
+    </nav>
+    <a class="btn small" href="/app">Open the app</a>
   </div>
+</header>
 
-  <div class="grid">
-    <div class="card"><b>Bills of Quantities</b><span>Item refs, descriptions, units, quantities, rates and amounts, with total checks.</span></div>
-    <div class="card"><b>Supplier quotes</b><span>Parse several and compare them side by side for free.</span></div>
-    <div class="card"><b>Invoices</b><span>Header, line items, tax and totals that add up.</span></div>
-    <div class="card"><b>Spec sheets</b><span>Product attributes as structured key/value data.</span></div>
-    <div class="card"><b>Drawing takeoff</b><span>Room areas, lengths and counts measured from CAD and scanned plans.</span></div>
-    <div class="card"><b>Markups</b><span>Bluebeam and Acrobat markups listed with lengths, areas and totals.</span></div>
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <h1>Your bills, quotes and drawings, read and checked line by line.</h1>
+      <p class="lead">Drop in a Bill of Quantities, supplier quotes, invoices or plans. StructuraMCP turns them into tables you can trust, checks every quantity &times; rate and every total, and shows what changed between revisions. Download Excel, or let your AI agent use it over MCP.</p>
+      <div class="cta">
+        <a class="btn" href="/app">Read a PDF now</a>
+        <a class="btn light" href="#start">Get {FREE_TRIAL_PAGES} free pages</a>
+      </div>
+      <p class="fine">Then ${PRICE_PER_PAGE} a page. No subscription. Checks, comparisons and Excel downloads are free.</p>
+    </div>
+    <div class="sheet" aria-label="Example of a checked bill">
+      <h3>Section A: Substructure</h3>
+      <p class="sub">Example bill, read and checked. Amounts in OMR.</p>
+      <div class="tablewrap" style="border:0">
+      <table>
+        <tr><th>Item</th><th>Description</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th></tr>
+        <tr><td>A1.1</td><td>Excavation in ordinary soil, m&sup3;</td><td class="n">420</td><td class="n">3.250</td><td class="n">1,365.000</td></tr>
+        <tr><td>A1.2</td><td>Blinding concrete 75 mm, m&sup2;</td><td class="n">180</td><td class="n">4.800</td><td class="n">864.000</td></tr>
+        <tr class="hl"><td>A1.3</td><td>Reinforced concrete C35 footings, m&sup3;</td><td class="n">64</td><td class="n">58.500</td><td class="n amt">3,474.000</td></tr>
+        <tr><td></td><td><b>Stated total</b></td><td></td><td></td><td class="n"><b>5,703.000</b></td></tr>
+      </table>
+      </div>
+      <p class="sub" style="margin:12px 0 0"><span class="ok">Total matches the lines.</span> <span class="bad">1 line to check.</span></p>
+      <div class="note" aria-hidden="true">64 &times; 58.500 is 3,744.000</div>
+    </div>
   </div>
+</div>
 
-  <h2 id="example">What a result looks like</h2>
-  <p class="muted">An example Bill of Quantities, read and checked. Each line's amount is checked against quantity &times; rate, and the bill total is checked against the lines. A line that doesn't add up is flagged, so your team looks at that line instead of the whole bill.</p>
-  <div class="tablewrap"><table>
-    <tr><th>Item</th><th>Description</th><th>Unit</th><th class="num">Qty</th><th class="num">Rate (OMR)</th><th class="num">Amount (OMR)</th><th>Check</th></tr>
-    <tr><td>A1.1</td><td>Excavation in ordinary soil</td><td>m&sup3;</td><td class="num">420</td><td class="num">3.250</td><td class="num">1,365.000</td><td class="yes">OK</td></tr>
-    <tr><td>A1.2</td><td>Blinding concrete, 75 mm</td><td>m&sup2;</td><td class="num">180</td><td class="num">4.800</td><td class="num">864.000</td><td class="yes">OK</td></tr>
-    <tr class="bad"><td>A1.3</td><td>Reinforced concrete C35 footings</td><td>m&sup3;</td><td class="num">64</td><td class="num">58.500</td><td class="num">3,474.000</td><td class="no">Should be 3,744.000</td></tr>
-    <tr><td></td><td><b>Stated bill total</b></td><td></td><td></td><td></td><td class="num"><b>5,703.000</b></td><td class="yes">Matches the lines</td></tr>
-  </table></div>
-  <p class="muted">The JSON says the same thing, so an agent or script can act on it:</p>
-<pre><code>{ "item_code": "A1.3", "qty": 64, "rate": 58.5, "amount": 3474.0,
-  "arithmetic_ok": false }
-...
-{ "stated_total": 5703.0, "computed_total": 5703.0, "totals_reconcile": true }</code></pre>
-
-  <h2 id="checks">What StructuraMCP checks that a general PDF reader leaves to you</h2>
-  <div class="tablewrap"><table>
-    <tr><th></th><th>StructuraMCP</th><th>General document APIs</th></tr>
-    <tr><td>Quantity &times; rate checked on every line</td><td class="yes">Built in</td><td>You write it</td></tr>
-    <tr><td>Stated totals checked against the lines</td><td class="yes">Built in</td><td>You write it</td></tr>
-    <tr><td>3-decimal currencies (OMR, BHD, KWD) and R.O./Bz. columns</td><td class="yes">Built in</td><td>Often misread</td></tr>
-    <tr><td>Schemas made for BoQs, quotes, invoices and spec sheets</td><td class="yes">Ready to use</td><td>You design them</td></tr>
-    <tr><td>Supplier quotes compared side by side</td><td class="yes">Free</td><td>Not offered</td></tr>
-    <tr><td>Measured takeoff from drawings</td><td class="yes">Built in</td><td>Not offered</td></tr>
-    <tr><td>Excel workbook output</td><td class="yes">Free</td><td>Usually extra work</td></tr>
-    <tr><td>Up to 50 PDFs at once, all in one Excel workbook with a summary sheet</td><td class="yes">Free</td><td>You merge the files</td></tr>
-    <tr><td>Pages left, monthly use and spend on the browser page</td><td class="yes">Built in</td><td>Often only in a billing console</td></tr>
-    <tr><td>MCP server for Claude, Cursor and VS Code</td><td class="yes">Included</td><td>Sometimes</td></tr>
-  </table></div>
-
-  <h2>Measured, not promised</h2>
-  <p class="muted">On 100 generated floor plans that were never used while tuning, the scanned-drawing reader read the scale from the title block 98% of the time, found 97% of named rooms, and got 97% of room areas within 2%. Rooms it is unsure of are marked low confidence for review. You can rerun the test yourself from the open benchmark script.</p>
-
-  <h2 id="start">Start in three steps</h2>
-  <ol class="steps">
-    <li><b>Get a free key</b> with your email below. Save it with the Copy or Download button, because it is shown only once.</li>
-    <li><b>Read your PDFs</b> on the <a href="/app">browser page</a>: drop in one or many, then download each as Excel or all of them as one workbook. Or call the API or MCP server with your key.</li>
-    <li><b>Buy more pages</b> when you need them, with PayPal or a debit or credit card through PayPal. No subscription.</li>
-  </ol>
-
-  <h2>Get a free API key</h2>
-  <p class="muted">{FREE_TRIAL_PAGES} free pages, no card needed. One key per email.</p>
-  <form id="signup">
-    <input id="email" type="email" required placeholder="you@company.com" autocomplete="email">
-    <button id="signup-btn" type="submit">Get my key</button>
-  </form>
-  <div id="signup-msg" class="msg" role="status"></div>
-  <div id="keybox" class="keybox">
-    <p>Your API key (copy it now, it is shown only once):</p>
-    <pre><code id="key"></code></pre>
-    <p class="muted">The key holds your pages and can't be recovered.
-      <button id="copy-key" type="button">Copy key</button>
-      <button id="download-key" type="button">Download key file</button></p>
+<section id="features">
+  <div class="wrap">
+    <h2>Everything a quantity surveyor checks by hand, done in seconds.</h2>
+    <p class="intro">Built for construction and procurement paperwork, with Gulf formats such as R.O./Bz. columns and 3-decimal rials, dinars and dirhams handled from the start.</p>
+    <div class="jobs">
+      <div class="job">
+        <h3>Read</h3>
+        <ul>
+          <li><b>Bills of Quantities</b><span>Item codes, sections, units, quantities, rates and amounts.</span></li>
+          <li><b>Quotes and invoices</b><span>Supplier, line items, tax, totals and lead times.</span></li>
+          <li><b>Spec sheets</b><span>Product properties as clean name and value pairs.</span></li>
+          <li><b>Up to 50 files at once</b><span>One problem file doesn't stop the rest.</span></li>
+        </ul>
+      </div>
+      <div class="job">
+        <h3>Check</h3>
+        <ul>
+          <li><b>Quantity &times; rate on every line</b><span>Lines that don't add up are marked.</span></li>
+          <li><b>Totals against the lines</b><span>Know at once if the stated total is right.</span></li>
+          <li><b>Confidence on every read</b><span>Pages it is unsure of are flagged for review.</span></li>
+        </ul>
+      </div>
+      <div class="job">
+        <h3>Compare</h3>
+        <ul>
+          <li><b>Bill revisions</b><span class="new">New</span><span>Lines added, removed or changed between Rev A and Rev B, and the money effect.</span></li>
+          <li><b>Quote against the bill</b><span class="new">New</span><span>Bill lines a supplier left out, extra lines, and different quantities or units.</span></li>
+          <li><b>Quotes side by side</b><span>The cheapest rate on each line, across suppliers.</span></li>
+        </ul>
+      </div>
+      <div class="job">
+        <h3>Measure and export</h3>
+        <ul>
+          <li><b>Drawing takeoff</b><span>Room areas, lengths and counts from CAD and scanned plans.</span></li>
+          <li><b>Bluebeam and Acrobat markups</b><span>Listed with lengths, areas and totals.</span></li>
+          <li><b>Your own columns</b><span class="new">New</span><span>Pick, order and rename the columns you want in Excel or CSV.</span></li>
+          <li><b>Excel with live formulas</b><span>One file per document, or all in one workbook.</span></li>
+        </ul>
+      </div>
+    </div>
   </div>
+</section>
 
-  <h2>Use it</h2>
-  <p class="muted">Over REST:</p>
-<pre><code>curl -X POST {BASE_URL}/v1/parse \
+<section class="white">
+  <div class="wrap split">
+    <div>
+      <h2>Answers your agent can act on.</h2>
+      <p class="intro" style="margin-bottom:20px">Every result follows a strict schema, so a script or an AI agent can read it without guessing. Each line says whether its arithmetic is right, and the document says whether its totals reconcile.</p>
+      <p class="intro" style="margin-bottom:0">Add the MCP server to Claude, Cursor or VS Code and ask in plain words: "Read both revisions of this bill and tell me which lines changed."</p>
+    </div>
+<pre><code>{ "item_code": "A1.3", "qty": 64, "rate": 58.5,
+  "amount": 3474.0, "arithmetic_ok": false }
+<span class="c">...</span>
+{ "stated_total": 5703.0, "computed_total": 5703.0,
+  "totals_reconcile": true }
+
+<span class="c">// compare_boq_revisions</span>
+{ "summary": { "added": 1, "removed": 1,
+  "changed": 2, "total_change": -3376.5 } }</code></pre>
+  </div>
+</section>
+
+<section id="compare">
+  <div class="wrap">
+    <h2>What you get here that a general PDF reader leaves to you.</h2>
+    <p class="intro">General document APIs return text and tables. The construction checks are left for your team to build.</p>
+    <div class="tablewrap">
+    <table class="vs">
+      <tr><th></th><th>StructuraMCP</th><th>General document APIs</th></tr>
+      <tr><td>Quantity &times; rate checked on every line</td><td class="ok">Built in</td><td>You write it</td></tr>
+      <tr><td>Stated totals checked against the lines</td><td class="ok">Built in</td><td>You write it</td></tr>
+      <tr><td>What changed between two bill revisions</td><td class="ok">Free</td><td>Not offered</td></tr>
+      <tr><td>Supplier quote checked against the bill</td><td class="ok">Free</td><td>Not offered</td></tr>
+      <tr><td>Supplier quotes compared side by side</td><td class="ok">Free</td><td>Not offered</td></tr>
+      <tr><td>Your own columns, order and names in Excel or CSV</td><td class="ok">Free</td><td>You map the fields</td></tr>
+      <tr><td>3-decimal currencies (OMR, BHD, KWD) and R.O./Bz. columns</td><td class="ok">Built in</td><td>Often misread</td></tr>
+      <tr><td>Measured takeoff from drawings and markups</td><td class="ok">Built in</td><td>Not offered</td></tr>
+      <tr><td>Up to 50 PDFs in one Excel workbook with a summary sheet</td><td class="ok">Free</td><td>You merge the files</td></tr>
+      <tr><td>Pages left, monthly use and spend in the app</td><td class="ok">Built in</td><td>Often only in a billing console</td></tr>
+      <tr><td>MCP server for Claude, Cursor and VS Code</td><td class="ok">Included</td><td>Sometimes</td></tr>
+    </table>
+    </div>
+  </div>
+</section>
+
+<section class="white">
+  <div class="wrap">
+    <h2>Measured on drawings it had never seen.</h2>
+    <p class="intro">We tested the scanned-drawing reader on 100 generated floor plans that were kept out of tuning. You can rerun the test from the open benchmark script.</p>
+    <div class="figures">
+      <div><strong>98%</strong><span>of plans had the scale read correctly from the title block</span></div>
+      <div><strong>97%</strong><span>of named rooms were found</span></div>
+      <div><strong>97%</strong><span>of room areas were within 2% of the true area</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="pricing">
+  <div class="wrap">
+    <h2>Pay for the pages you read. Nothing else.</h2>
+    <p class="intro">Start with {FREE_TRIAL_PAGES} free pages. After that, buy pages when you need them with PayPal or a debit or credit card. No subscription.</p>
+    <div class="price">
+      <div>
+        <div class="big">${PRICE_PER_PAGE} <small>per page read</small></div>
+        <ul class="free">
+          <li>Smallest order is {MIN_PAGES} pages (${MIN_ORDER_USD})</li>
+          <li>Reading the same file again within 24 hours is free</li>
+          <li>Checks, comparisons, takeoff exports and Excel are free</li>
+          <li>Pages from a failed read go back to your balance</li>
+        </ul>
+      </div>
+      <div>
+        <form id="buy">
+          <label for="buy-pages">How many pages?</label>
+          <input id="buy-pages" type="number" min="1" step="1" value="{MIN_PAGES}" required>
+          <div id="calc" class="calc" aria-live="polite"></div>
+          <label for="buy-key">Your API key</label>
+          <div class="row">
+            <input id="buy-key" type="password" required placeholder="sk_struct_..." autocomplete="off">
+            <button id="buy-btn" class="btn" type="submit">Buy pages</button>
+          </div>
+        </form>
+        <div id="buy-msg" class="msg" role="status"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="start" class="white">
+  <div class="wrap">
+    <h2>Start in a minute.</h2>
+    <ol class="steps">
+      <li><b>Get a free key</b> with your email. Save it with Copy or Download, because it is shown only once.</li>
+      <li><b>Read your PDFs</b> in the <a href="/app">app</a>, or call the API or MCP server with your key.</li>
+      <li><b>Compare and download</b> revisions, quotes and your own columns as Excel, CSV or JSON.</li>
+    </ol>
+    <div class="split">
+      <div>
+        <form id="signup">
+          <label for="email">Email for your free key</label>
+          <div class="row">
+            <input id="email" type="email" required placeholder="you@company.com" autocomplete="email">
+            <button id="signup-btn" class="btn" type="submit">Get my key</button>
+          </div>
+        </form>
+        <div id="signup-msg" class="msg" role="status"></div>
+        <div id="keybox" class="keybox">
+          <p style="margin:0 0 6px"><b>Your API key.</b> Copy it now. It holds your pages and can't be recovered.</p>
+          <p style="margin:0 0 10px"><code id="key"></code></p>
+          <button id="copy-key" class="btn small" type="button">Copy key</button>
+          <button id="download-key" class="btn small light" type="button">Download key file</button>
+        </div>
+      </div>
+      <div>
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" aria-selected="true" data-tab="rest">REST</button>
+          <button type="button" role="tab" aria-selected="false" data-tab="mcp">MCP client</button>
+        </div>
+<pre data-pane="rest"><code>curl -X POST {BASE_URL}/v1/parse \
   -H "Authorization: Bearer YOUR_KEY" \
   -F file=@boq.pdf -F schema=boq</code></pre>
-  <p class="muted">From an MCP client such as Claude, Cursor or VS Code:</p>
-<pre><code>{
+<pre data-pane="mcp" hidden><code>{
   "mcpServers": {
     "structura": {
       "type": "http",
@@ -138,33 +354,38 @@
     }
   }
 }</code></pre>
+      </div>
+    </div>
+  </div>
+</section>
 
-  <h2>Pricing</h2>
-  <p><span class="price">${PRICE_PER_PAGE}</span> <span class="muted">per parsed page. Pay as you go, no subscription. Validation, quote comparison and Excel export are free.</span></p>
-  <p class="muted">Pay with PayPal, or with a debit or credit card on PayPal's checkout.</p>
-  <form id="buy">
-    <input id="buy-key" type="password" required placeholder="Your API key" autocomplete="off">
-    <input id="buy-pages" type="number" min="10" step="10" value="100" required style="flex:0 1 120px" aria-label="Pages">
-    <button id="buy-btn" type="submit">Buy pages</button>
-  </form>
-  <div id="buy-msg" class="msg" role="status"></div>
+<section id="faq">
+  <div class="wrap">
+    <h2>Questions</h2>
+    <details><summary>Which documents can it read?</summary><p>Bills of Quantities, supplier quotations, invoices and tax invoices, technical data sheets, CAD and scanned floor plans for takeoff, and Bluebeam or Acrobat markups.</p></details>
+    <details><summary>What do I pay for?</summary><p>Each page read uses one page from your balance. Reading the same file again within 24 hours is free. Checks, comparisons and Excel downloads are always free.</p></details>
+    <details><summary>Why is the smallest order {MIN_PAGES} pages?</summary><p>Card fees make very small payments costly, so the smallest order is {MIN_PAGES} pages for ${MIN_ORDER_USD}. If you ask for fewer, your order is rounded up to {MIN_PAGES} pages and all of them go onto your key.</p></details>
+    <details><summary>How does the bill revision compare work?</summary><p>Read both versions of the bill, then compare them. Lines are matched by item code, or by their wording when there is no code. You see each line that was added, removed or changed, what changed, and the change in the total.</p></details>
+    <details><summary>Can it check a supplier's quote against our bill?</summary><p>Yes. It lists the bill lines the quote leaves out, lines the supplier added, and lines where the quantity or unit differs. It also prices the quote at your bill quantities, so offers can be compared fairly.</p></details>
+    <details><summary>Can I choose my own columns?</summary><p>Yes. Pick the fields you want, put them in your order and give them your own names. You get one table for many documents, as Excel or CSV.</p></details>
+    <details><summary>Can I read many files at once?</summary><p>Yes. Drop up to 50 PDFs in the app. If one file has a problem, the others still get read, and you can download them all in one Excel workbook with a summary sheet.</p></details>
+    <details><summary>How do I see how many pages I have left?</summary><p>The app shows your pages left, the pages used and money spent this month, and the last six months. The API has the same at /v1/usage and /v1/usage/history.</p></details>
+    <details><summary>Can my AI agent use it?</summary><p>Yes. Add the MCP server to Claude, Cursor, VS Code or any MCP client, with your key in the Authorization header. Comparing revisions and checking quotes are tools the agent can call.</p></details>
+    <details><summary>How do I pay?</summary><p>With PayPal, using your PayPal balance or a debit or credit card on PayPal's checkout. Your pages are added as soon as the payment completes.</p></details>
+    <details><summary>I lost my key. What now?</summary><p>Keys can't be recovered, because only you hold them. Download the key file when you sign up and keep it somewhere safe.</p></details>
+  </div>
+</section>
 
-  <h2>Questions</h2>
-  <details><summary>Which documents can it read?</summary><p>Bills of Quantities, supplier quotations, invoices and tax invoices, technical data sheets, CAD and scanned floor plans for takeoff, and Bluebeam or Acrobat markups.</p></details>
-  <details><summary>What do I pay for?</summary><p>Each page read uses one page from your balance. Reading the same file again within 24 hours is free, and validation, quote comparison and Excel export are always free.</p></details>
-  <details><summary>Can I read many files at once?</summary><p>Yes. Drop up to 50 PDFs on the browser page. If one file has a problem, the others still get read, and you can download them all in one Excel workbook with a summary sheet. The workbook is free.</p></details>
-  <details><summary>How do I see how many pages I have left?</summary><p>The browser page shows your pages left, the pages used and money spent this month, and the last six months. The API has the same at /v1/usage and /v1/usage/history.</p></details>
-  <details><summary>What if a read fails?</summary><p>If a document can't be read, the pages charged for it go back to your balance.</p></details>
-  <details><summary>How do I pay?</summary><p>With PayPal, using your PayPal balance or a debit or credit card on PayPal's checkout. Your pages are added as soon as the payment completes.</p></details>
-  <details><summary>Can my AI agent use it?</summary><p>Yes. Add the MCP server above to Claude, Cursor, VS Code or any MCP client, with your key in the Authorization header.</p></details>
-  <details><summary>I lost my key. What now?</summary><p>Keys can't be recovered, because only you hold them. Download the key file when you sign up and keep it somewhere safe.</p></details>
+<footer>
+  <div class="wrap">
+    <span>StructuraMCP is open source under AGPL-3.0.</span>
+    <span>For agents and developers: <a href="/llms.txt">llms.txt</a>, <a href="/docs">API docs</a>, <a href="/openapi.json">OpenAPI</a>, <a href="/.well-known/mcp.json">MCP manifest</a></span>
+  </div>
+</footer>
 
-  <footer>
-    For agents: <a href="/llms.txt">llms.txt</a> · <a href="/docs">API docs</a> · <a href="/openapi.json">OpenAPI</a> · <a href="/.well-known/mcp.json">MCP manifest</a>
-  </footer>
-</main>
 <script>
 const $ = (id) => document.getElementById(id);
+const PRICE = parseFloat("{PRICE_PER_PAGE}"), MIN = parseInt("{MIN_PAGES}", 10);
 async function post(path, body, key) {
   const headers = { "Content-Type": "application/json" };
   if (key) headers["Authorization"] = "Bearer " + key;
@@ -181,6 +402,22 @@ async function post(path, body, key) {
 }
 function say(el, text, cls) { el.textContent = text; el.className = "msg " + (cls || ""); }
 
+// Price calculator: the smallest order is rounded up, the same way the server charges.
+function calc() {
+  const asked = parseInt($("buy-pages").value, 10) || 0;
+  const pages = Math.max(asked, MIN);
+  const total = (Math.round(pages * PRICE * 100) / 100).toFixed(2);
+  $("calc").innerHTML = "<b>US$" + total + "</b> for " + pages + " pages"
+    + (asked > 0 && asked < MIN ? "<br>The smallest order is " + MIN + " pages, so " + asked + " is rounded up to " + MIN + "." : "");
+}
+$("buy-pages").addEventListener("input", calc);
+calc();
+
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+  document.querySelectorAll("pre[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.tab; });
+}));
+
 $("signup").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const btn = $("signup-btn"), msg = $("signup-msg");
@@ -190,6 +427,7 @@ $("signup").addEventListener("submit", async (ev) => {
     $("key").textContent = d.api_key;
     $("keybox").style.display = "block";
     $("buy-key").value = d.api_key;
+    localStorage.setItem("structura_key", d.api_key);
     say(msg, "Done. You have " + (d.credits_pages ?? "{FREE_TRIAL_PAGES}") + " free pages.", "ok");
   } catch (e) { say(msg, e.message, "err"); }
   btn.disabled = false;
@@ -211,13 +449,14 @@ $("download-key").addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
 
+$("buy-key").value = localStorage.getItem("structura_key") || "";
 $("buy").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const btn = $("buy-btn"), msg = $("buy-msg");
   btn.disabled = true; say(msg, "Opening checkout...");
   try {
     const key = $("buy-key").value.trim(), pages = parseInt($("buy-pages").value, 10);
-    // PayPal first (it works where Stripe doesn't); Stripe only when PayPal isn't set up on this server.
+    // PayPal first; Stripe only when PayPal isn't set up on this server. The server rounds small orders up.
     // /app finishes a PayPal payment when the buyer comes back.
     try {
       const d = await post("/v1/credits/paypal/order", { pages }, key);

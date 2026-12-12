@@ -22,7 +22,7 @@ keeps cost of goods well under $0.01 per page while charging **$0.03 per parsed 
 
 ## Try it on Glama
 
-StructuraMCP is listed on [Glama](https://glama.ai/mcp/servers/7eeeshan/structura-mcp). There you can browse its tools and check its quality score, and test the server online with the [MCP Inspector](https://glama.ai/mcp/inspector) before installing anything. For the hosted version, get a free key with 20 trial pages at https://api-production-50c65b43.up.railway.app.
+StructuraMCP is listed on [Glama](https://glama.ai/mcp/servers/7eeeshan/structura-mcp). There you can browse its tools and check its quality score, and test the server online with the [MCP Inspector](https://glama.ai/mcp/inspector) before installing anything. For the hosted version, get a free key with 25 trial pages at https://structuramcp.up.railway.app.
 
 ---
 
@@ -137,6 +137,8 @@ Response (abridged):
 | `validate_boq_schema(document)` | free | Strict validation + qty×rate=amount + totals reconciliation |
 | `list_schemas(include_json_schema)` | free | Schema names, versions, fingerprints, CSV columns, JSON Schemas |
 | `compare_supplier_quotes(quotes)` | free | Line up parsed quotes, cheapest supplier per line and overall |
+| `compare_boq_revisions(old, new)` | free | What changed between two versions of a bill: lines added, removed or changed (qty, rate, amount, unit, wording) and the change in total |
+| `check_quote_against_boq(boq, quote)` | free | Bill lines a quote leaves out, extra lines, different quantities or units, coverage, and the quote priced at bill quantities |
 
 Tool errors are raised as MCP tool errors whose text is the same structured JSON as the REST
 API (`code`, `message`, `hint`, `valid_schemas`, `did_you_mean`, `payment_options`, ...), so an
@@ -152,7 +154,7 @@ Remote server (hosted instance) through the `mcp-remote` bridge:
     "structura": {
       "command": "npx",
       "args": [
-        "-y", "mcp-remote", "https://api-production-50c65b43.up.railway.app/mcp",
+        "-y", "mcp-remote", "https://structuramcp.up.railway.app/mcp",
         "--header", "Authorization: Bearer ${STRUCTURA_API_KEY}"
       ],
       "env": { "STRUCTURA_API_KEY": "sk_struct_..." }
@@ -181,7 +183,7 @@ Local stdio server (runs the parser on your machine, bills against your key in y
 ```
 
 Clients with native remote-MCP support (Claude connectors, Cursor, VS Code, the MCP Inspector)
-can point straight at `https://api-production-50c65b43.up.railway.app/mcp` with an `Authorization: Bearer` header.
+can point straight at `https://structuramcp.up.railway.app/mcp` with an `Authorization: Bearer` header.
 
 ### MCP marketplace / registry listing metadata
 
@@ -195,12 +197,12 @@ Registry by `.github/workflows/publish-mcp-registry.yml` (run it from the Action
   "title": "StructuraMCP",
   "description": "Convert messy construction & procurement PDFs (Bills of Quantities, supplier quotes, VAT invoices, spec sheets) into schema-strict JSON and CSV. Deterministic parsing first, LLM fallback only when needed. $0.03 per page.",
   "version": "1.0.0",
-  "websiteUrl": "https://api-production-50c65b43.up.railway.app",
+  "websiteUrl": "https://structuramcp.up.railway.app",
   "repository": { "url": "https://github.com/your-org/structura-mcp", "source": "github" },
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://api-production-50c65b43.up.railway.app/mcp",
+      "url": "https://structuramcp.up.railway.app/mcp",
       "headers": [
         { "name": "Authorization", "description": "Bearer API key (sk_struct_...)", "isRequired": true, "isSecret": true }
       ]
@@ -225,8 +227,8 @@ Listing copy:
 
 - **Category:** Data extraction · Construction · Procurement · Finance
 - **Tagline:** BoQs, quotes and invoices from PDF to clean JSON in one tool call.
-- **Tools:** `parse_document`, `validate_boq_schema`, `list_schemas`, `compare_supplier_quotes`
-- **Pricing:** $0.03 per parsed page; validation, schema listing and quote comparison are free;
+- **Tools:** `parse_document`, `validate_boq_schema`, `list_schemas`, `compare_supplier_quotes`, `compare_boq_revisions`, `check_quote_against_boq`
+- **Pricing:** $0.03 per parsed page (smallest top-up 100 pages, $3); validation, comparisons and exports are free;
   repeat parses of the same document within 24h are free.
 - **Auth:** API key (Bearer) or per-request Stripe payment proof (`X-Payment-Proof`).
 - **Keywords:** bill of quantities, BoQ, quantity surveying, tender, supplier quote, RFQ,
@@ -248,6 +250,10 @@ Listing copy:
 | `POST /v1/parse/url` | key or proof | JSON: `schema` + `pdf_url` or `pdf_base64` |
 | `POST /v1/validate/boq` | – | Validate a BoQ document |
 | `POST /v1/compare/quotes` | – | Compare parsed quotes |
+| `POST /v1/compare/boq` | – | `{"old": boq, "new": boq}` -> lines added, removed, changed (and what changed), total before/after |
+| `POST /v1/compare/quote-vs-boq` | – | `{"boq": boq, "quote": quote}` -> missing, extra, qty/unit differences, coverage %, quote priced at bill quantities |
+| `GET /v1/schemas/{name}/columns` | – | Columns you can pick for a custom table (boq, quote, invoice, spec_sheet) |
+| `POST /v1/export/custom` | – | `{"schema", "documents": [{name, document}], "columns": [{field, label}], "format": "xlsx"\|"csv"\|"json"}` -> one table, your columns in your order and names |
 | `POST /v1/takeoff` | per page | Measure a CAD drawing PDF: rooms, areas, lengths, symbol counts, tags, at the sheet's scale. Scanned drawings are read on the server with OpenCV and Tesseract (rooms, written areas, wall length, tags, scale), each room with a confidence |
 | `POST /v1/export/xlsx/takeoff` | – | Excel workbook of a takeoff |
 | `POST /v1/takeoff/overlay` | per page (free after a takeoff) | The drawing PDF with the takeoff drawn on as editable markups |
@@ -255,12 +261,13 @@ Listing copy:
 | `POST /v1/export/xlsx/markups` | – | Excel workbook of markups |
 | `POST /v1/export/xlsx` | – | Excel workbook from a parsed document: sections, live subtotals, qty × rate checks |
 | `POST /v1/export/xlsx/compare` | – | Excel comparison of parsed quotes, one sheet per supplier |
+| `POST /v1/export/xlsx/boq-diff`, `/v1/export/xlsx/quote-vs-boq` | – | The two comparisons above as Excel workbooks |
 | `POST /v1/export/xlsx/batch` | – | `{"files": [{name, schema, document}]}` (up to 50) -> one workbook: Summary sheet + one sheet per file |
 | `GET /v1/usage?month=YYYY-MM` | key | Pages, amount, cache hits, LLM pages, balance |
 | `GET /v1/usage/history?months=6` | key | Pages, free repeats and spend per month (newest first, up to 24), plus balance |
-| `POST /v1/credits/checkout` | key | Stripe Checkout URL for page credits |
+| `POST /v1/credits/checkout` | key | Stripe Checkout URL for page credits (same 100-page smallest order) |
 | `GET /v1/credits/paypal/config` | key | Whether PayPal is on, public client id, price, minimum pages |
-| `POST /v1/credits/paypal/order` | key | `{"pages": N}` -> PayPal `order_id` + `approve_url` (PayPal balance or card) |
+| `POST /v1/credits/paypal/order` | key | `{"pages": N}` -> PayPal `order_id` + `approve_url` (PayPal balance or card). The smallest order is 100 pages: fewer is rounded up to 100 and a `notice` says so |
 | `POST /v1/credits/paypal/capture` | key (same key as the order) | `{"order_id": ...}` -> `status`, `pages_added`, `credit_balance_pages`; credits once |
 | `POST /billing/stripe/webhook` | Stripe signature | Credits, suspension / reactivation |
 | `POST /billing/paypal/webhook` | PayPal signature | Credits paid orders whose buyer closed the tab |
@@ -292,7 +299,7 @@ Every error is JSON an agent can act on:
 ```json
 {"error": {"code": "unsupported_schema", "message": "Unknown schema 'boqx'.",
            "hint": "GET /v1/schemas and use one of valid_schemas.", "retryable": false,
-           "docs": "https://api-production-50c65b43.up.railway.app/llms.txt#errors",
+           "docs": "https://structuramcp.up.railway.app/llms.txt#errors",
            "valid_schemas": ["boq", "invoice", "quote", "spec_sheet"], "did_you_mean": "boq"}}
 ```
 
@@ -512,4 +519,4 @@ These were made without further input; change them freely.
 
 ## License
 
-[GNU AGPL-3.0](LICENSE). You can use, modify and self-host StructuraMCP; if you run a modified version as a network service, you must publish your changes under the same license. The hosted service at https://api-production-50c65b43.up.railway.app is the easiest way to use it.
+[GNU AGPL-3.0](LICENSE). You can use, modify and self-host StructuraMCP; if you run a modified version as a network service, you must publish your changes under the same license. The hosted service at https://structuramcp.up.railway.app is the easiest way to use it.

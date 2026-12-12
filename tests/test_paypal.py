@@ -160,7 +160,7 @@ def test_config_requires_key_and_exposes_only_public_id(client):
     key = new_key(client)
     cfg = client.get("/v1/credits/paypal/config", headers=key["headers"]).json()
     assert cfg == {"enabled": True, "client_id": "test-client-id", "sandbox": True, "currency": "USD",
-                   "price_per_page_usd": 0.08, "min_pages": 10, "max_pages": 100_000}
+                   "price_per_page_usd": 0.08, "min_pages": 100, "max_pages": 100_000}
     assert "test-client-secret" not in json.dumps(cfg)
 
 
@@ -296,7 +296,10 @@ def test_disabled_returns_503(tmp_path, paypal):
 
 def test_order_validation(client):
     key = new_key(client)
-    assert client.post("/v1/credits/paypal/order", json={"pages": 5}, headers=key["headers"]).status_code == 422
+    assert client.post("/v1/credits/paypal/order", json={"pages": 0}, headers=key["headers"]).status_code == 422
+    small = client.post("/v1/credits/paypal/order", json={"pages": 50}, headers=key["headers"])
+    assert small.status_code == 200, small.text
+    assert small.json()["pages"] == 100 and small.json()["amount_usd"] == "8.00" and "rounded up" in small.json()["notice"]
     assert client.post("/v1/credits/paypal/order", json={"pages": 100}).status_code == 401
 
 

@@ -392,7 +392,7 @@ def _table(name: str, taken: set[str], title: str, columns: list[tuple[str, str,
     s.freeze_rows, s.print_title_row = header + 1, header
     qty = Style(num_format="#,##0.00")
     for row in rows:
-        flag = row.get("area_matches_stated") is False
+        flag = row.get("area_matches_stated") is False or bool(row.get("_flag"))
         cells: list[Cell | None] = []
         for key, _, _ in columns:
             v = row.get(key)
@@ -476,3 +476,89 @@ def markups_to_xlsx(result: dict[str, Any]) -> bytes:
                markups_to_rows(result)),
     ]
     return build_xlsx(sheets)
+
+
+# ---------------------------------------------------------------------------
+# Bill revisions, quote against bill, and buyer-chosen columns
+# ---------------------------------------------------------------------------
+_STATUS = {"added": "Added", "removed": "Removed", "changed": "Changed", "same": "Same",
+           "missing": "Not in quote", "extra": "Not in bill", "check": "Check", "ok": "OK"}
+
+
+def _side(row: dict[str, Any], side: str, key: str) -> Any:
+    part = row.get(side) or {}
+    return part.get(key)
+
+
+def _summary_sheet(title: str, pairs: list[tuple[str, Any]], taken: set[str]) -> Sheet:
+    s = Sheet(safe_sheet_name("Summary", taken), widths={0: 34, 1: 18})
+    s.add(Cell(title, TITLE))
+    s.blank()
+    for label, value in pairs:
+        if value is not None:
+            s.add(Cell(label, LABEL), Cell(value))
+    return s
+
+
+def boq_diff_to_xlsx(result: dict[str, Any]) -> bytes:
+    sm = result["summary"]
+    taken: set[str] = set()
+    summary = _summary_sheet("Bill revision: what changed", [
+        ("Currency", result.get("currency")), ("Lines before", sm["lines_old"]), ("Lines after", sm["lines_new"]),
+        ("Added", sm["added"]), ("Removed", sm["removed"]), ("Changed", sm["changed"]),
+        ("Unchanged", sm["unchanged"]), ("Total before", sm["total_old"]), ("Total after", sm["total_new"]),
+        ("Change in total", sm["total_change"])], taken)
+    rows = [{"status": _STATUS[r["status"]], "item": _side(r, "new", "item_code") or _side(r, "old", "item_code"),
+             "description": _side(r, "new", "description") or _side(r, "old", "description"),
+             "what": r["changes"], "qty_old": _side(r, "old", "qty"), "qty_new": _side(r, "new", "qty"),
+             "rate_old": _side(r, "old", "rate"), "rate_new": _side(r, "new", "rate"),
+             "amount_old": _side(r, "old", "amount"), "amount_new": _side(r, "new", "amount"),
+             "amount_change": r["amount_change"], "_flag": r["status"] != "same"} for r in result["rows"]]
+    cols = [("status", "Status", 12), ("item", "Item", 10), ("description", "Description", 50),
+            ("what", "What changed", 18), ("qty_old", "Qty before", 12), ("qty_new", "Qty after", 12),
+            ("rate_old", "Rate before", 12), ("rate_new", "Rate after", 12), ("amount_old", "Amount before", 14),
+            ("amount_new", "Amount after", 14), ("amount_change", "Change", 14)]
+    lines = _table("Lines", taken, "Every line, changes first", cols, rows, total_cols=("amount_change",),
+                   note="Yellow lines were added, removed or changed between the two versions.")
+    return build_xlsx([summary, lines])
+
+
+def quote_check_to_xlsx(result: dict[str, Any]) -> bytes:
+    sm = result["summary"]
+    taken: set[str] = set()
+    summary = _summary_sheet("Quote checked against the bill", [
+        ("Supplier", result.get("supplier")), ("Currency", result.get("currency")),
+        ("Bill lines", sm["bill_lines"]), ("Lines quoted", sm["quoted"]),
+        ("Bill lines missing from the quote", sm["missing_from_quote"]),
+        ("Quote lines not in the bill", sm["extra_in_quote"]), ("Quantity differences", sm["qty_differences"]),
+        ("Unit differences", sm["unit_differences"]), ("Coverage %", sm["coverage_pct"]),
+        ("Quote total", sm["quote_total"]), ("Quote priced at bill quantities", sm["quote_priced_at_bill_qty"])],
+        taken)
+    rows = [{"status": _STATUS[r["status"]], "problems": r["problems"],
+             "item": _side(r, "bill", "item_code") or _side(r, "quote", "item_code"),
+             "description": _side(r, "bill", "description") or _side(r, "quote", "description"),
+             "unit_bill": _side(r, "bill", "unit"), "unit_quote": _side(r, "quote", "unit"),
+             "qty_bill": _side(r, "bill", "qty"), "qty_quote": _side(r, "quote", "qty"),
+             "unit_price": _side(r, "quote", "unit_price"), "quote_amount": r["quote_amount"],
+             "at_bill_qty": r["price_at_bill_qty"], "_flag": r["status"] != "ok"} for r in result["rows"]]
+    cols = [("status", "Status", 13), ("problems", "Why", 16), ("item", "Item", 10),
+            ("description", "Description", 48), ("unit_bill", "Unit (bill)", 10), ("unit_quote", "Unit (quote)", 11),
+            ("qty_bill", "Qty (bill)", 12), ("qty_quote", "Qty (quote)", 12), ("unit_price", "Unit price", 12),
+            ("quote_amount", "Quote amount", 14), ("at_bill_qty", "Price at bill qty", 15)]
+    lines = _table("Lines", taken, "Every bill line, problems first", cols, rows,
+                   total_cols=("quote_amount", "at_bill_qty"),
+                   note="Yellow lines are missing, extra, or have a different quantity or unit.")
+    return build_xlsx([summary, lines])
+
+
+def custom_to_xlsx(title: str, headers: list[str], rows: list[list[Any]]) -> bytes:
+    s = Sheet("Data", widths={i: max(10, min(50, len(h) + 4)) for i, h in enumerate(headers)})
+    s.add(Cell(title, TITLE))
+    s.blank()
+    header = s.add(*(Cell(h, HEADER) for h in headers))
+    s.freeze_rows, s.print_title_row = header + 1, header
+    for row in rows:
+        s.add(*(Cell(v if not isinstance(v, bool) else ("yes" if v else "no")) for v in row))
+    if rows:
+        s.autofilter = (header, 0, len(s.rows) - 1, len(headers) - 1)
+    return build_xlsx([s])

@@ -218,12 +218,17 @@ def test_landing_page_buys_with_paypal_first_and_offers_key_saving(client):
     assert 'id="download-key"' in page and 'id="copy-key"' in page
     assert "totals_reconcile" in page and 'href="/app"' in page
     assert "{PRICE_PER_PAGE}" not in page
+    assert "{MIN_PAGES}" not in page and "{MIN_ORDER_USD}" not in page
+    assert "Smallest order is 100 pages ($8.00)" in page  # 100 x the pinned test price
 
 
 def test_browser_app_offers_free_key_signup(client):
     page = client.get("/app").text
     assert 'id="signupform"' in page and "/v1/keys" in page
     assert 'id="downloadkey"' in page and 'id="copykey"' in page
+    for path in ("/v1/compare/boq", "/v1/compare/quote-vs-boq", "/v1/export/custom", "/v1/schemas/"):
+        assert path in page
+    assert "{MIN_PAGES}" not in page and "{MIN_ORDER_USD}" not in page
 
 
 def test_payment_gate_returns_402_before_upload(client, sample_pdfs):
@@ -405,6 +410,8 @@ def test_credits_checkout_and_admin(client):
     key = new_key(client, credits=0)
     resp = client.post("/v1/credits/checkout", json={"pages": 500}, headers=bearer(key))
     assert resp.json() == {"checkout_url": f"https://checkout.stripe.test/{key['key_id']}/500", "pages": 500, "amount_usd": 40.0}
+    small = client.post("/v1/credits/checkout", json={"pages": 30}, headers=bearer(key)).json()
+    assert small["pages"] == 100 and small["amount_usd"] == 8.0 and "rounded up" in small["notice"]
     assert client.post("/admin/keys", json={"customer": "x"}).status_code == 403
     resp = client.post(f"/admin/keys/{key['key_id']}/credits", params={"pages": 7}, headers=ADMIN)
     assert resp.json()["credit_balance_pages"] == 7

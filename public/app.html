@@ -5,51 +5,81 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StructuraMCP: upload a BoQ, quote or invoice</title>
 <meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#0e1116; --panel:#161b22; --line:#2a313c; --text:#e6e9ef; --muted:#9aa4b2; --accent:#f5a524; --ok:#3fb950; --err:#f85149; --warn:#d29922; }
+  :root { --paper:#eef2f5; --panel:#ffffff; --line:#cfd9e2; --text:#10223a; --muted:#4a5b70; --accent:#10223a; --marker:#ffd23f; --marker-soft:#fff3c2;
+          --ok:#1f7a52; --err:#b8402a; --warn:#8a5a00; --blue:#1d4ed8;
+          --head:"Archivo", "Arial Narrow", system-ui, sans-serif; --body:"Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   * { box-sizing:border-box; }
-  body { margin:0; font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width:1100px; margin:0 auto; padding:32px 20px 80px; }
-  .brand { font-weight:700; color:var(--accent); text-decoration:none; }
-  h1 { font-size:26px; margin:8px 0 4px; }
+  body { margin:0; font:16px/1.5 var(--body); background:var(--paper); color:var(--text); }
+  a { color:var(--blue); }
+  :focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+  .top { position:sticky; top:0; z-index:10; background:rgba(238,242,245,.94); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
+  .top .in { max-width:1180px; margin:0 auto; padding:0 20px; height:56px; display:flex; align-items:center; gap:18px; }
+  .brand { font:800 19px/1 var(--head); font-stretch:115%; color:var(--text); text-decoration:none; }
+  .brand b { display:inline-block; width:11px; height:11px; background:var(--marker); border:2px solid var(--text); margin-right:8px; transform:rotate(45deg); }
+  .top nav { margin-left:auto; display:flex; gap:16px; }
+  .top nav a { color:var(--muted); text-decoration:none; font-weight:600; font-size:15px; }
+  main { max-width:1180px; margin:0 auto; padding:28px 20px 80px; }
+  h1 { font:800 clamp(28px,3.6vw,40px)/1.1 var(--head); font-stretch:110%; letter-spacing:-.02em; margin:8px 0 6px; }
   .muted { color:var(--muted); }
-  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-top:18px; }
-  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
-  label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); flex:1 1 200px; }
-  input, select { padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:#0b0e13; color:var(--text); font-size:15px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:20px; margin-top:18px; }
+  .panel.main { border:2px solid var(--text); box-shadow:10px 10px 0 -2px var(--text); }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:end; }
+  label { display:flex; flex-direction:column; gap:5px; font-size:14px; font-weight:600; color:var(--muted); flex:1 1 200px; }
+  input, select { padding:10px 12px; border-radius:6px; border:1px solid #aebccb; background:#fff; color:var(--text); font:15px var(--body); }
   input[type=file] { padding:8px; }
-  button { padding:10px 16px; border-radius:8px; border:0; background:var(--accent); color:#111; font-weight:700; font-size:15px; cursor:pointer; }
-  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); font-weight:600; }
+  button { padding:10px 16px; border-radius:6px; border:2px solid var(--text); background:var(--text); color:#fff; font:700 15px var(--body); cursor:pointer; }
+  button:hover { background:#1c3557; }
+  button.ghost { background:transparent; color:var(--text); }
+  button.ghost:hover { background:var(--paper); }
   button:disabled { opacity:.6; cursor:wait; }
   .msg { margin-top:10px; min-height:1.4em; }
   .err { color:var(--err); } .ok { color:var(--ok); } .warn { color:var(--warn); }
   .chips { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0 12px; }
-  .chip { border:1px solid var(--line); border-radius:999px; padding:3px 10px; font-size:13px; }
-  .tablewrap { overflow-x:auto; border:1px solid var(--line); border-radius:8px; }
-  table { border-collapse:collapse; width:100%; font-size:13.5px; }
-  th, td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
-  th { background:#0b0e13; position:sticky; top:0; }
-  td.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  tr.bad td { background:rgba(248,81,73,.12); }
+  .chip { border:1px solid var(--line); border-radius:999px; padding:3px 10px; font-size:13.5px; background:#f8fafb; }
+  .chip.ok { border-color:#9fd1b8; background:#eef8f2; } .chip.err { border-color:#e7b0a3; background:#fbefec; } .chip.warn { border-color:#e6c64a; background:var(--marker-soft); }
+  .tablewrap { overflow-x:auto; border:1px solid var(--line); border-radius:6px; max-height:560px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { padding:7px 9px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  th { background:#f3f6f9; position:sticky; top:0; font-size:13px; color:var(--muted); border-bottom:2px solid var(--text); }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  tr.bad td { background:var(--marker-soft); }
+  tr.added td { background:#eef8f2; } tr.removed td { background:#fbefec; text-decoration:line-through; text-decoration-color:#d99; }
   td.best { color:var(--ok); font-weight:700; }
-  h2 { font-size:18px; margin:0 0 4px; }
-  h3 { font-size:15px; margin:18px 0 6px; }
-  .actions { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
-  #drop { margin-top:12px; border:2px dashed var(--line); border-radius:10px; padding:18px; text-align:center; color:var(--muted); cursor:pointer; }
-  #drop.over { border-color:var(--accent); color:var(--text); background:rgba(245,165,36,.06); }
+  h2 { font:700 21px/1.2 var(--head); font-stretch:108%; margin:0 0 6px; }
+  h3 { font:700 16px/1.3 var(--head); margin:18px 0 6px; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+  #drop { margin-top:14px; border:2px dashed #9fb0c2; border-radius:6px; padding:26px; text-align:center; color:var(--muted); cursor:pointer;
+          background-image:linear-gradient(#e3eaf0 1px, transparent 1px), linear-gradient(90deg, #e3eaf0 1px, transparent 1px); background-size:22px 22px; }
+  #drop.over { border-color:var(--text); color:var(--text); background-color:var(--marker-soft); }
   #queue { list-style:none; padding:0; margin:10px 0 0; font-size:14px; }
   #queue li { padding:3px 0; }
-  .stat { font-size:22px; font-weight:700; display:block; }
-  .stats { display:flex; gap:24px; flex-wrap:wrap; margin:8px 0; }
+  .stat { font:800 28px/1.1 var(--head); font-stretch:110%; display:block; }
+  .stats { display:flex; gap:32px; flex-wrap:wrap; margin:8px 0; }
+  .twocol { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .tabbar { display:flex; gap:6px; flex-wrap:wrap; border-bottom:2px solid var(--text); margin:6px 0 14px; }
+  .tabbar button { background:transparent; color:var(--muted); border:1px solid var(--line); border-bottom:0; border-radius:6px 6px 0 0; font-weight:600; }
+  .tabbar button[aria-selected="true"] { background:var(--text); color:#fff; border-color:var(--text); }
+  .colpick { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:6px 14px; margin:8px 0; }
+  .colpick div { display:flex; gap:8px; align-items:center; }
+  .colpick input[type=text] { flex:1; padding:6px 8px; font-size:14px; }
+  .new { display:inline-block; background:var(--marker); border:1px solid var(--text); border-radius:3px; font-size:12px; font-weight:700; padding:0 5px; margin-left:6px; vertical-align:3px; }
+  @media (max-width:860px) { .twocol { grid-template-columns:1fr; } .top nav { display:none; } }
 </style>
 </head>
 <body>
+<header class="top"><div class="in">
+  <a class="brand" href="/"><b></b>StructuraMCP</a>
+  <nav aria-label="App sections"><a href="#account">Account</a><a href="#tools">Compare and columns</a><a href="/#pricing">Pricing</a><a href="/docs">API docs</a></nav>
+</div></header>
 <main>
-  <a class="brand" href="/">StructuraMCP</a>
-  <h1>Turn construction PDFs into Excel</h1>
-  <p class="muted">Upload a Bill of Quantities, supplier quotes, invoices or CAD drawing PDFs. You get every line item as a table, with qty &times; rate checks and total checks, ready to open in Excel. Works with R.O./Bz. columns and 3-decimal amounts.</p>
+  <h1>Read, check and compare construction PDFs</h1>
+  <p class="muted">Upload a Bill of Quantities, supplier quotes, invoices or drawings. Every line comes back as a table with qty &times; rate and total checks, ready for Excel. Then compare bill revisions, check quotes against the bill, or build a table with your own columns. Works with R.O./Bz. columns and 3-decimal amounts.</p>
 
-  <div class="panel">
+  <div class="panel main">
     <div class="row">
       <label>Your access key
         <input id="key" type="password" autocomplete="off" placeholder="sk_struct_...">
@@ -117,10 +147,10 @@
 
   <div id="buy" class="panel" style="display:none">
     <h2>Buy pages</h2>
-    <p class="muted">Pay with PayPal or a debit/credit card (no PayPal account needed). The pages go onto the access key above.</p>
+    <p class="muted">Pay with PayPal or a debit/credit card (no PayPal account needed). The pages go onto the access key above. The smallest order is {MIN_PAGES} pages (US${MIN_ORDER_USD}); smaller orders are rounded up.</p>
     <div class="row">
       <label style="flex:0 1 200px">Pages
-        <input id="buypages" type="number" min="10" step="10" value="100">
+        <input id="buypages" type="number" min="1" step="1" value="{MIN_PAGES}">
       </label>
       <div id="buytotal" class="muted" style="padding-bottom:10px"></div>
     </div>
@@ -133,6 +163,46 @@
     <p class="muted">Lines up the quotes you just read and marks the cheapest unit price on each line.</p>
     <div class="actions"><button id="cmp" class="ghost">Compare quotes</button><button id="cmpcsv" class="ghost" style="display:none">Download comparison (Excel)</button></div>
     <div id="cmpout"></div>
+  </div>
+
+  <div id="tools" class="panel" style="display:none">
+    <h2>Compare and build your own table</h2>
+    <p class="muted">Uses the documents you have read on this page. Free, no pages used.</p>
+    <div class="tabbar" role="tablist">
+      <button type="button" role="tab" aria-selected="true" data-tool="rev">Bill revisions<span class="new">New</span></button>
+      <button type="button" role="tab" aria-selected="false" data-tool="qvb">Quote against bill<span class="new">New</span></button>
+      <button type="button" role="tab" aria-selected="false" data-tool="cols">Your own columns<span class="new">New</span></button>
+    </div>
+    <div data-pane="rev">
+      <p class="muted">Pick the earlier and the later version of a bill. You see lines added, removed or changed, and the change in the total.</p>
+      <div class="row">
+        <label>Earlier bill<select id="rev-old"></select></label>
+        <label>Later bill<select id="rev-new"></select></label>
+        <button id="rev-go" type="button">Compare revisions</button>
+        <button id="rev-xlsx" type="button" class="ghost">Download Excel</button>
+      </div>
+      <div id="rev-out"></div>
+    </div>
+    <div data-pane="qvb" hidden>
+      <p class="muted">Pick a bill and a supplier quote. You see bill lines missing from the quote, extra lines, and different quantities or units.</p>
+      <div class="row">
+        <label>Bill<select id="qvb-boq"></select></label>
+        <label>Supplier quote<select id="qvb-quote"></select></label>
+        <button id="qvb-go" type="button">Check the quote</button>
+        <button id="qvb-xlsx" type="button" class="ghost">Download Excel</button>
+      </div>
+      <div id="qvb-out"></div>
+    </div>
+    <div data-pane="cols" hidden>
+      <p class="muted">Tick the columns you want, rename them if you like, and download one table for all documents of that type. Columns appear in the order you tick them.</p>
+      <div class="row">
+        <label style="flex:0 1 260px">Document type<select id="cols-schema"></select></label>
+        <button id="cols-xlsx" type="button">Download Excel</button>
+        <button id="cols-csv" type="button" class="ghost">Download CSV</button>
+      </div>
+      <div id="cols-list" class="colpick"></div>
+      <div id="cols-out" class="msg muted"></div>
+    </div>
   </div>
 
   <div id="results"></div>
@@ -415,6 +485,7 @@ $("go").onclick = async () => {
   $("go").disabled = false;
   $("compare").style.display = parsed.filter(p => p.schema === "quote").length >= 2 ? "" : "none";
   $("batch").style.display = parsed.length ? "" : "none";
+  refreshTools();
   loadAccount();
 };
 
@@ -513,8 +584,9 @@ function buyMsg(text, cls) { const m = $("buymsg"); m.textContent = text; m.clas
 function buyPages() { return parseInt($("buypages").value, 10) || 0; }
 function showTotal() {
   if (!paypalCfg) return;
-  const n = buyPages();
-  $("buytotal").textContent = n >= paypalCfg.min_pages ? `Total: US$${(Math.round(n * paypalCfg.price_per_page_usd * 100) / 100).toFixed(2)}` : `At least ${paypalCfg.min_pages} pages.`;
+  const asked = buyPages(), n = Math.max(asked, paypalCfg.min_pages);
+  $("buytotal").textContent = `Total: US$${(Math.round(n * paypalCfg.price_per_page_usd * 100) / 100).toFixed(2)} for ${n} pages`
+    + (asked > 0 && asked < paypalCfg.min_pages ? ` (the smallest order is ${paypalCfg.min_pages} pages, so ${asked} is rounded up)` : "");
 }
 async function keyPost(path, body) {
   const key = keyInput.value.trim();
@@ -552,8 +624,8 @@ async function setupPayPal() {
       style: { layout: "vertical", label: "pay" },
       createOrder: async () => {
         const n = buyPages();
-        if (n < paypalCfg.min_pages) { buyMsg(`Buy at least ${paypalCfg.min_pages} pages.`, "err"); throw new Error("too few pages"); }
-        buyMsg("");
+        if (n < 1) { buyMsg("Enter how many pages you want.", "err"); throw new Error("no pages"); }
+        buyMsg(n < paypalCfg.min_pages ? `The smallest order is ${paypalCfg.min_pages} pages, so you will get ${paypalCfg.min_pages}.` : "");
         try { return (await keyPost("/v1/credits/paypal/order", { pages: n })).order_id; }
         catch (e) { buyMsg(e.message, "err"); throw e; }
       },
@@ -576,6 +648,121 @@ setupPayPal();
   if (q.get("paypal") === "cancel") return buyMsg("Payment cancelled. Nothing was charged.");
   if (q.get("token")) capturePayPal(q.get("token")).catch(e => buyMsg(e.message, "err"));
 })();
+
+// -- Compare bill revisions, check a quote against the bill, and your own columns ------------
+const SCHEMA_NAMES = { boq:"Bill of Quantities", quote:"Supplier quotation", invoice:"Invoice", spec_sheet:"Technical data sheet" };
+function docsOf(schema) { return parsed.map((p, i) => ({ ...p, i })).filter(p => p.schema === schema); }
+function fillSelect(id, list, pick) {
+  const sel = $(id), keep = sel.value;
+  sel.innerHTML = list.map(p => `<option value="${p.i}">${esc(p.name)}</option>`).join("");
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  else if (pick !== undefined && list[pick]) sel.value = String(list[pick].i);
+}
+function refreshTools() {
+  const boqs = docsOf("boq"), quotes = docsOf("quote");
+  const types = Object.keys(SCHEMA_NAMES).filter(s => docsOf(s).length);
+  $("tools").style.display = types.length ? "" : "none";
+  fillSelect("rev-old", boqs, 0); fillSelect("rev-new", boqs, boqs.length - 1);
+  fillSelect("qvb-boq", boqs, 0); fillSelect("qvb-quote", quotes, 0);
+  const sel = $("cols-schema"), keep = sel.value;
+  sel.innerHTML = types.map(t => `<option value="${t}">${SCHEMA_NAMES[t]} (${docsOf(t).length})</option>`).join("");
+  if (types.includes(keep)) sel.value = keep;
+  if (sel.value !== keep) loadColumns();
+}
+document.querySelectorAll(".tabbar button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".tabbar button").forEach(x => x.setAttribute("aria-selected", String(x === b)));
+  document.querySelectorAll("#tools [data-pane]").forEach(p => { p.hidden = p.dataset.pane !== b.dataset.tool; });
+}));
+async function postJSON(path, body) {
+  const r = await fetch(path, { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((data.error || data).message || "That didn't work. Check the documents and try again.");
+  return data;
+}
+function n3(v) { return v === null || v === undefined ? "" : Number(v).toLocaleString(undefined, { maximumFractionDigits: 3 }); }
+function signed(v) { return v === null || v === undefined ? "" : (v > 0 ? "+" : "") + n3(v); }
+function pairBody(a, b, ka, kb) { return { [ka]: parsed[+$(a).value].result.document, [kb]: parsed[+$(b).value].result.document }; }
+
+function revBody() {
+  if ($("rev-old").value === "" || $("rev-new").value === "") throw new Error("Read two bills first.");
+  if ($("rev-old").value === $("rev-new").value) throw new Error("Pick two different bills.");
+  return pairBody("rev-old", "rev-new", "old", "new");
+}
+$("rev-go").onclick = async () => {
+  try {
+    const d = await postJSON("/v1/compare/boq", revBody()), s = d.summary, cur = d.currency ? " " + d.currency : "";
+    $("rev-out").innerHTML = `${d.currency_mismatch ? '<div class="warn">The two bills are in different currencies.</div>' : ""}
+      <div class="chips"><span class="chip ok">${s.added} added</span><span class="chip err">${s.removed} removed</span><span class="chip warn">${s.changed} changed</span>
+      <span class="chip">${s.unchanged} unchanged</span><span class="chip">Total ${n3(s.total_old)} to ${n3(s.total_new)}${esc(cur)} (${signed(s.total_change)})</span></div>
+      <div class="tablewrap"><table><thead><tr><th>Status</th><th>Item</th><th>Description</th><th>What changed</th><th class="num">Old qty</th><th class="num">New qty</th><th class="num">Old amount</th><th class="num">New amount</th><th class="num">Change</th></tr></thead><tbody>
+      ${d.rows.map(r => { const l = r.new || r.old; return `<tr class="${r.status === "added" ? "added" : r.status === "removed" ? "removed" : r.status === "changed" ? "bad" : ""}">
+        <td>${esc(r.status)}</td><td>${esc(l.item_code || "")}</td><td>${esc(l.description)}</td><td>${esc(r.changes.join(", "))}</td>
+        <td class="num">${n3(r.old && r.old.qty)}</td><td class="num">${n3(r.new && r.new.qty)}</td><td class="num">${n3(r.old && r.old.amount)}</td><td class="num">${n3(r.new && r.new.amount)}</td><td class="num">${signed(r.amount_change)}</td></tr>`; }).join("")}
+      </tbody></table></div>`;
+  } catch (e) { $("rev-out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+};
+$("rev-xlsx").onclick = async () => {
+  try { await downloadXlsx("/v1/export/xlsx/boq-diff", revBody(), "bill-changes.xlsx"); }
+  catch (e) { $("rev-out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+};
+
+function qvbBody() {
+  if ($("qvb-boq").value === "" || $("qvb-quote").value === "") throw new Error("Read a bill and a supplier quote first.");
+  return pairBody("qvb-boq", "qvb-quote", "boq", "quote");
+}
+$("qvb-go").onclick = async () => {
+  try {
+    const d = await postJSON("/v1/compare/quote-vs-boq", qvbBody()), s = d.summary;
+    $("qvb-out").innerHTML = `${d.currency_mismatch ? '<div class="warn">The quote and the bill are in different currencies.</div>' : ""}
+      <div class="chips"><span class="chip">${esc(d.supplier || "Supplier")}: ${s.coverage_pct ?? "-"}% of bill lines quoted</span>
+      <span class="chip err">${s.missing_from_quote} missing from quote</span><span class="chip warn">${s.qty_differences} qty and ${s.unit_differences} unit differences</span>
+      <span class="chip">${s.extra_in_quote} extra in quote</span><span class="chip">Quote total ${n3(s.quote_total)}</span><span class="chip">Priced at bill quantities ${n3(s.quote_priced_at_bill_qty)}</span></div>
+      <div class="tablewrap"><table><thead><tr><th>Status</th><th>Item</th><th>Description</th><th>Problem</th><th class="num">Bill qty</th><th class="num">Quote qty</th><th>Units</th><th class="num">Quote rate</th><th class="num">At bill qty</th></tr></thead><tbody>
+      ${d.rows.map(r => { const l = r.bill || r.quote; return `<tr class="${r.status === "missing" ? "removed" : r.status === "check" ? "bad" : r.status === "extra" ? "added" : ""}">
+        <td>${esc(r.status)}</td><td>${esc(l.item_code || "")}</td><td>${esc(l.description)}</td><td>${esc(r.problems.join(", "))}</td>
+        <td class="num">${n3(r.bill && r.bill.qty)}</td><td class="num">${n3(r.quote && r.quote.qty)}</td><td>${esc([r.bill && r.bill.unit, r.quote && r.quote.unit].filter(Boolean).join(" / "))}</td>
+        <td class="num">${n3(r.quote && r.quote.unit_price)}</td><td class="num">${n3(r.price_at_bill_qty)}</td></tr>`; }).join("")}
+      </tbody></table></div>`;
+  } catch (e) { $("qvb-out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+};
+$("qvb-xlsx").onclick = async () => {
+  try { await downloadXlsx("/v1/export/xlsx/quote-vs-boq", qvbBody(), "quote-check.xlsx"); }
+  catch (e) { $("qvb-out").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+};
+
+let colOrder = [];
+async function loadColumns() {
+  const schema = $("cols-schema").value;
+  colOrder = [];
+  if (!schema) { $("cols-list").innerHTML = ""; return; }
+  const r = await fetch("/v1/schemas/" + schema + "/columns");
+  const cols = r.ok ? (await r.json()).columns : [];
+  $("cols-list").innerHTML = cols.map((c, i) => `<div><input type="checkbox" id="col-${i}" data-field="${esc(c.field)}">
+    <input type="text" aria-label="Name for ${esc(c.label)}" data-label-for="${esc(c.field)}" value="${esc(c.label)}"></div>`).join("");
+  $("cols-list").querySelectorAll("input[type=checkbox]").forEach(cb => cb.addEventListener("change", () => {
+    colOrder = colOrder.filter(f => f !== cb.dataset.field);
+    if (cb.checked) colOrder.push(cb.dataset.field);
+    $("cols-out").textContent = colOrder.length ? `${colOrder.length} column${colOrder.length === 1 ? "" : "s"} picked.` : "";
+    $("cols-out").className = "msg muted";
+  }));
+}
+$("cols-schema").addEventListener("change", loadColumns);
+async function exportCustom(format) {
+  const schema = $("cols-schema").value;
+  if (!colOrder.length) { $("cols-out").textContent = "Tick at least one column."; $("cols-out").className = "msg err"; return; }
+  const label = (f) => { const el = [...$("cols-list").querySelectorAll("input[type=text]")].find(x => x.dataset.labelFor === f); return el ? el.value.trim() : ""; };
+  const body = { schema, format, documents: docsOf(schema).slice(-50).map(p => ({ name: p.name, document: p.result.document })),
+                 columns: colOrder.map(f => ({ field: f, label: label(f) || null })) };
+  try {
+    const r = await fetch("/v1/export/custom", { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error((d.error || d).message || "The table couldn't be made."); }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = "structura-table." + format; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    $("cols-out").textContent = `Table with ${body.documents.length} document${body.documents.length === 1 ? "" : "s"} downloaded.`; $("cols-out").className = "msg ok";
+  } catch (e) { $("cols-out").textContent = e.message; $("cols-out").className = "msg err"; }
+}
+$("cols-xlsx").onclick = () => exportCustom("xlsx");
+$("cols-csv").onclick = () => exportCustom("csv");
 
 $("cmpcsv").onclick = async () => {
   if (!lastQuotes) return;

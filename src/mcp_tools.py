@@ -229,5 +229,43 @@ async def compare_supplier_quotes(
     return json.loads(compare_quotes(models).model_dump_json())
 
 
-TOOL_NAMES = ["parse_document", "takeoff_drawing", "read_drawing_markups", "validate_boq_schema", "list_schemas", "compare_supplier_quotes"]
+def _boq(doc: dict[str, Any], which: str) -> BillOfQuantities:
+    try:
+        return BillOfQuantities.model_validate(strip_computed(doc))
+    except ValidationError as exc:
+        raise _tool_error(AgentError("invalid_request", f"The {which} failed validation: {exc.errors()[0]['msg']}",
+                                     "Pass the 'document' object returned by parse_document(schema='boq').")) from exc
+
+
+@mcp.tool(annotations={"title": "Compare two revisions of a bill", "readOnlyHint": True, "idempotentHint": True})
+async def compare_boq_revisions(
+    old: Annotated[dict[str, Any], Field(description="The earlier 'boq' document from parse_document")],
+    new: Annotated[dict[str, Any], Field(description="The later 'boq' document from parse_document")],
+) -> dict[str, Any]:
+    """Show what changed between two versions of a Bill of Quantities: lines added, removed or changed
+    (quantity, rate, amount, unit, wording) and the change in total. Free."""
+    from src.compare import diff_boq
+
+    return diff_boq(_boq(old, "earlier bill"), _boq(new, "later bill"))
+
+
+@mcp.tool(annotations={"title": "Check a quote against the bill", "readOnlyHint": True, "idempotentHint": True})
+async def check_quote_against_boq(
+    boq: Annotated[dict[str, Any], Field(description="The 'boq' document from parse_document")],
+    quote: Annotated[dict[str, Any], Field(description="The supplier's 'quote' document from parse_document")],
+) -> dict[str, Any]:
+    """Check a supplier quote against the bill it prices: bill lines the quote leaves out, extra lines,
+    different quantities or units, coverage and the quote priced at bill quantities. Free."""
+    from src.compare import quote_against_boq
+
+    try:
+        q = SupplierQuote.model_validate(strip_computed(quote))
+    except ValidationError as exc:
+        raise _tool_error(AgentError("invalid_request", f"The quote failed validation: {exc.errors()[0]['msg']}",
+                                     "Pass the 'document' object returned by parse_document(schema='quote').")) from exc
+    return quote_against_boq(_boq(boq, "bill"), q)
+
+
+TOOL_NAMES = ["parse_document", "takeoff_drawing", "read_drawing_markups", "validate_boq_schema", "list_schemas",
+              "compare_supplier_quotes", "compare_boq_revisions", "check_quote_against_boq"]
 assert set(SCHEMAS) >= {"boq", "invoice", "quote"}
