@@ -3,7 +3,7 @@
   "name": "io.github.7eeeshan/structura-mcp",
   "title": "StructuraMCP",
   "description": "Construction & procurement PDFs (BoQs, quotes, invoices, spec sheets) to schema-strict JSON/CSV.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "websiteUrl": "https://structuramcp.up.railway.app/llms.txt",
   "remotes": [
     {
@@ -12,7 +12,7 @@
       "headers": [
         {
           "name": "Authorization",
-          "description": "Bearer API key (sk_struct_...). Get a free one with 20 trial pages: POST /v1/keys {\"email\": \"...\"}",
+          "description": "Bearer API key (sk_struct_...). Get a free one with 25 free pages: POST /v1/keys {\"email\": \"...\"}",
           "isRequired": true,
           "isSecret": true
         }
